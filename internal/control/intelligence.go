@@ -57,6 +57,7 @@ type intelligenceSource struct {
 	Terms     string     `json:"terms"`
 	License   string     `json:"license"`
 	Status    string     `json:"status"`
+	Detail    string     `json:"detail,omitempty"`
 	FetchedAt *time.Time `json:"fetchedAt,omitempty"`
 }
 
@@ -132,5 +133,15 @@ func (a *api) ipIntelligence(w http.ResponseWriter, r *http.Request, _ consoleId
 	if a.config.FeodoIntelligence {
 		result.Sources = []intelligenceSource{a.store.feodo.lookup(ip.Unmap(), now)}
 	}
+	for _, provider := range a.intelligence.offline {
+		result.Sources = append(result.Sources, provider.lookup(ip.Unmap()))
+	}
+	online := make([]intelligenceSource, len(a.intelligence.online))
+	var lookups sync.WaitGroup
+	for i, provider := range a.intelligence.online {
+		lookups.Go(func() { online[i] = provider.lookup(ctx, ip.Unmap(), now) })
+	}
+	lookups.Wait()
+	result.Sources = append(result.Sources, online...)
 	reply(w, http.StatusOK, result)
 }

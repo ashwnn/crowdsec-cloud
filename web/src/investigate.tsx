@@ -154,6 +154,7 @@ function IPIntelligence({ ip }: { ip: string }) {
       <p>Local alerts: {count.format(data.alertCount)} · Reporting engines: {count.format(data.engineCount)}</p>
       {data.lastAlert && <p>Last local alert: <time dateTime={data.lastAlert}>{new Date(data.lastAlert).toLocaleString()}</time></p>}
       {data.sources.map(source => <p key={source.name}><a className="text-link" href={source.terms}>{source.name}</a> ({source.license}): {source.status}
+        {source.detail && <> · {source.detail}</>}
         {source.fetchedAt && <> · Downloaded <time dateTime={source.fetchedAt}>{new Date(source.fetchedAt).toLocaleString()}</time></>}
       </p>)}
     </div>}</Data>

@@ -23,14 +23,16 @@ type Config struct {
 	AlertContextKeys  []string
 	Notifications     NotificationDestinations
 	FeodoIntelligence bool
+	Intelligence      IntelligenceOptions
 }
 
 type api struct {
-	store      *Store
-	config     Config
-	key        []byte
-	dummyHash  []byte
-	loginLimit loginThrottle
+	store        *Store
+	config       Config
+	key          []byte
+	dummyHash    []byte
+	loginLimit   loginThrottle
+	intelligence intelligenceProviders
 }
 
 // Handler constructs the compatibility API using the store's persistent signing key.
@@ -63,6 +65,7 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 	}
 	a.config = cfg
 	a.config.ConsolePassword = ""
+	a.config.Intelligence = IntelligenceOptions{}
 	if cfg.ConsoleEnabled {
 		if cfg.PublicURL != nil && cfg.PublicURL.Scheme == "http" {
 			if _, secure := a.consoleCookieName("session"); secure {
@@ -70,6 +73,10 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 			}
 		}
 		if err := s.requireConsoleAdmin(ctx); err != nil {
+			return nil, err
+		}
+		a.intelligence, err = newIntelligenceProviders(cfg.Intelligence)
+		if err != nil {
 			return nil, err
 		}
 		a.consoleRoutes(mux)

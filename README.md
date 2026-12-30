@@ -272,6 +272,23 @@ The service downloads and caches the whole feed at most every 15 minutes.
 It never sends individual lookup addresses to the provider. Snapshots older
 than one hour are marked stale. SSLBL's IP feed is deprecated and is not used.
 
+Other sources are also off by default:
+
+| Source | Enable from the server environment |
+| --- | --- |
+| [DB-IP.com Country and ASN Lite](https://db-ip.com/db/lite.php), CC BY 4.0 | Set `CROWDSEC_CLOUD_CTI_DBIP_COUNTRY` and/or `CROWDSEC_CLOUD_CTI_DBIP_ASN` to locally downloaded CSV or CSV.GZ paths. No online requests are made. |
+| [GreyNoise Community](https://docs.greynoise.io/docs/using-the-greynoise-community-api) | Set `CROWDSEC_CLOUD_CTI_GREYNOISE=true`; optionally provide `CROWDSEC_CLOUD_CTI_GREYNOISE_KEY`. |
+| [Shodan InternetDB](https://book.shodan.io/developer-apis/internetdb/) | Set `CROWDSEC_CLOUD_CTI_INTERNETDB=true`. |
+| [ThreatFox](https://threatfox.abuse.ch/api/) | Provide `CROWDSEC_CLOUD_CTI_THREATFOX_KEY`. |
+| [AlienVault OTX](https://otx.alienvault.com/api) | Provide `CROWDSEC_CLOUD_CTI_OTX_KEY`. |
+
+Online sources receive only the public IP being investigated and, where
+configured, their own API credential. Successful results are cached for
+24 hours in memory and uncached lookups are throttled per provider. A source
+match is not a ban recommendation. Provider results are not exported in feeds.
+With Compose, pass only the enabled settings into the cloud service via
+`environment` and mount DB-IP files read-only if used.
+
 ## Stock CrowdSec interoperability test
 
 On an amd64 Linux Docker host with iptables and ipset support, run

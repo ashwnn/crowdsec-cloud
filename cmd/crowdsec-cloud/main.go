@@ -188,6 +188,15 @@ func serve(ctx context.Context, args []string) error {
 		AlertContextKeys:  contextKeys,
 		Notifications:     notifications,
 		FeodoIntelligence: feodo,
+		Intelligence: control.IntelligenceOptions{
+			DBIPCountry:  os.Getenv("CROWDSEC_CLOUD_CTI_DBIP_COUNTRY"),
+			DBIPASN:      os.Getenv("CROWDSEC_CLOUD_CTI_DBIP_ASN"),
+			GreyNoise:    os.Getenv("CROWDSEC_CLOUD_CTI_GREYNOISE") == "true",
+			GreyNoiseKey: os.Getenv("CROWDSEC_CLOUD_CTI_GREYNOISE_KEY"),
+			InternetDB:   os.Getenv("CROWDSEC_CLOUD_CTI_INTERNETDB") == "true",
+			ThreatFoxKey: os.Getenv("CROWDSEC_CLOUD_CTI_THREATFOX_KEY"),
+			OTXKey:       os.Getenv("CROWDSEC_CLOUD_CTI_OTX_KEY"),
+		},
 	})
 	if err != nil {
 		return err
