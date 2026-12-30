@@ -68,3 +68,23 @@ and replaces the IPv4 and IPv6 snapshots together. Imported records expire after
 redistributing the data. The [Tor exit list](https://check.torproject.org/torbulkexitlist)
 expires after 24 hours and labels IPs without increasing their score or blocking
 them.
+
+## Console and Compose
+
+Set `CROWDSEC_CLOUD_CONSOLE_PASSWORD` to a strong, unique secret before
+starting the server. Open `/console/` and sign in as `admin`. The console is
+disabled without this secret. It shows recent alerts and watcher status based
+on the latest metrics receipt (stale after 90 minutes).
+
+```sh
+docker compose up -d --build
+umask 077
+docker compose exec -T cloud crowdsec-cloud provision --machine edge-01 \
+  --public-url https://capi.example.internal/ > online_api_credentials.yaml
+```
+
+Compose publishes only to 127.0.0.1. For remote watchers or browser access,
+terminate HTTPS in a trusted reverse proxy and set `CROWDSEC_CLOUD_PUBLIC_URL`
+to its HTTPS origin so list URLs point to the proxy. Keep the cleartext
+backend private and back up the Compose `state` volume. Prefix the policy and
+feed commands above with `docker compose exec -T cloud` when using Compose.

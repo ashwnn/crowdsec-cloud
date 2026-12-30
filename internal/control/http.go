@@ -17,6 +17,7 @@ import (
 type Config struct {
 	PublicURL         *url.URL
 	RegistrationToken string
+	ConsolePassword   string
 }
 
 type api struct {
@@ -47,6 +48,10 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux.HandleFunc("GET /v3/decisions/stream", a.machine(a.stream))
 	mux.HandleFunc("GET /v3/lists/{list}", a.list)
 	mux.HandleFunc("GET /healthz", a.health)
+	if cfg.ConsolePassword != "" {
+		mux.HandleFunc("GET /console/{$}", a.console)
+		mux.HandleFunc("GET /console/style.css", serveConsoleCSS)
+	}
 	return mux, nil
 }
 

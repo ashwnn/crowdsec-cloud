@@ -1,0 +1,40 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Operations · CrowdSec Cloud</title>
+  <link rel="stylesheet" href="/console/style.css">
+</head>
+<body>
+  <header class="masthead"><div class="frame"><strong>CrowdSec Cloud</strong><span>Private control plane</span></div></header>
+  <main class="frame">
+    <div class="intro">
+      <div><h1>Operations</h1><p>Review watcher reports and recent alerts from this instance.</p></div>
+      <a href="/console/">Refresh view</a>
+    </div>
+    <div class="workspace">
+      <section class="watchers" aria-labelledby="watchers">
+        <h2 id="watchers">Watchers</h2>
+        <p>Last metrics report · UTC</p>
+        <ul>
+          {{range .Watchers}}<li><strong>{{.Name}}</strong><span>{{.Status}}{{if .Reported}} · {{.Reported}}{{end}}</span></li>
+          {{else}}<li>No watchers provisioned.</li>{{end}}
+        </ul>
+      </section>
+      <section class="activity" aria-labelledby="alerts">
+        <h2 id="alerts">Recent alerts</h2>
+        <p>Up to 30 reports, newest first · UTC</p>
+        {{if .Alerts}}
+        <div class="table-scroll" tabindex="0" role="region" aria-label="Recent alerts table">
+          <table>
+            <thead><tr><th scope="col">Source</th><th scope="col">Scenario</th><th scope="col">Watcher</th><th scope="col">Received</th></tr></thead>
+            <tbody>{{range .Alerts}}<tr><td><strong>{{.Value}}</strong>{{if .Exit}}<small>Tor exit</small>{{end}}</td><td>{{.Scenario}}</td><td>{{.Watcher}}</td><td>{{.Reported}}</td></tr>{{end}}</tbody>
+          </table>
+        </div>
+        {{else}}<p class="empty">No alerts received yet.</p>{{end}}
+      </section>
+    </div>
+  </main>
+</body>
+</html>

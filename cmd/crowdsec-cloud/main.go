@@ -104,6 +104,7 @@ func serve(ctx context.Context, args []string) error {
 	defer store.Close()
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
+		ConsolePassword: os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
 	})
 	if err != nil {
 		return err

@@ -1,0 +1,14 @@
+services:
+  cloud:
+    build: .
+    command: ["serve", "--listen", ":8080", "--public-url", "${CROWDSEC_CLOUD_PUBLIC_URL:-http://127.0.0.1:8080/}", "--allow-plain-http"]
+    ports:
+      - "127.0.0.1:8080:8080"
+    environment:
+      CROWDSEC_CLOUD_REGISTRATION_TOKEN: "${CROWDSEC_CLOUD_REGISTRATION_TOKEN:-}"
+      CROWDSEC_CLOUD_CONSOLE_PASSWORD: "${CROWDSEC_CLOUD_CONSOLE_PASSWORD:-}"
+    volumes:
+      - state:/data
+    restart: unless-stopped
+volumes:
+  state:
