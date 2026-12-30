@@ -1,4 +1,7 @@
-# crowdsec-cloud
+<h1 align="center">
+  <img src="web/src/logo.webp" width="112" height="112" alt=""><br>
+  Crowdsec Cloud
+</h1>
 
 Run a private CrowdSec control plane on your homelab with Docker Compose.
 Investigate alerts across hosts, manage bans and blocklists, and see what
