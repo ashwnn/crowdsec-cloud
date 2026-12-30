@@ -33,4 +33,10 @@ func TestAlertEvidence(t *testing.T) {
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"value":"edge","count":2`) {
 		t.Fatalf("scenario: %d %s", w.Code, w.Body)
 	}
+	w = consoleGet(h, "/api/console/alerts/groups?sort=scenario", admin)
+	for _, part := range []string{`"Value":"192.0.2.1"`, `"ASName":"Example"`, `"value":"path: /login","count":1`, `"Reputation":"Suspicious"`} {
+		if w.Code != 200 || !strings.Contains(w.Body.String(), part) || strings.Contains(w.Body.String(), "discard") {
+			t.Fatalf("groups missing %s or leaked context: %d %s", part, w.Code, w.Body)
+		}
+	}
 }

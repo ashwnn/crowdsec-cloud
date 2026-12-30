@@ -40,6 +40,9 @@ export const alertDetailSchema = z.object({ id: s, machine: s, version: s, value
   context: z.record(s, z.array(s)), related: rows(alert),
 });
 export const scenarioDetailSchema = z.object({ trend: rows(z.object({ timestamp: n, count: n })), sources: rows(facet), engines: rows(facet) });
+export const alertGroupsSchema = z.object({ groups: rows(z.object({ Value: s, Country: s, ASName: s, Reputation: s,
+  First: n, Last: n, Started: n, Count: n, Scenarios: rows(facet), Kinds: rows(facet), Context: rows(facet),
+})), page: n, hasNext: b });
 export const alertsSchema = z.object({ alerts: rows(alert), page: n, hasNext: b,
   facets: z.object({ scenario: rows(facet), machine: rows(facet) }) });
 export const alertIPSchema = alertsSchema.extend({ ip: s, feeds: rows(s), torExit: b, decisions: rows(policy) });

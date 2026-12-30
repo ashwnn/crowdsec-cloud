@@ -204,6 +204,12 @@ fields. Do not opt in to credentials, request bodies, or other sensitive fields.
 Turning collection off does not remove context already stored; retention removes
 it along with its alert.
 
+On a CrowdSec engine, configure the Console context mapping with
+`cscli lapi context add --key target_user --value evt.Meta.target_user` (or edit
+the engine's `console/context.yaml`). Run `cscli console enable context` and
+restart the engine. Set `CROWDSEC_CLOUD_ALERT_CONTEXT_KEYS=target_user` on the
+control plane to retain that field.
+
 Open an engine in **Fleet** to set its name and tags, rotate or revoke its
 credentials, archive it, or delete its history. Targeted bans and feed
 subscriptions can match a specific engine or all engines with one tag.

@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Activity, ArrowRight, Database, Filter, GitFork, Network, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from './api';
-import { alertIPSchema, alertsSchema, intelligenceSchema, overviewSchema, topologySchema } from './schema';
+import { alertGroupsSchema, alertIPSchema, alertsSchema, intelligenceSchema, overviewSchema, topologySchema } from './schema';
 import type { Alert, Rank } from './schema';
 import { Button, Data, Empty, Field, Loading, PageHeading, Section, Table, count, fields } from './ui';
 import { preserveRange, rangeLabel } from './time';
@@ -89,17 +89,60 @@ export function Alerts() {
         <Field label="Source IP or range" name="source" defaultValue={params.get('source') ?? ''} spellCheck={false} />
         <Facet name="scenario" label="Scenario" values={data.facets.scenario} selected={params.get('scenario') ?? ''} />
         <Facet name="watcher" label="Engine" values={data.facets.machine} selected={params.get('watcher') ?? ''} />
+        <label className="field">View<select name="view" defaultValue={params.get('view') ?? ''}>
+          <option value="">Grouped by source</option><option value="signals">Individual signals</option>
+        </select></label>
         <label className="field">Sort<select name="sort" defaultValue={params.get('sort') ?? 'recent'}>
           <option value="recent">Newest first</option><option value="oldest">Oldest first</option><option value="scenario">Scenario</option>
         </select></label>
         <Button><Filter size={15} aria-hidden="true" />Filter</Button>
         <Button type="button" onClick={() => setParams(preserveRange(params))}>Clear</Button>
       </form>
-      <AlertTable alerts={data.alerts} />
-      <AlertPagination page={data.page} hasNext={data.hasNext} />
+      {params.get('view') === 'signals' ? <><AlertTable alerts={data.alerts} />
+        <AlertPagination page={data.page} hasNext={data.hasNext} /></> : <GroupedAlerts params={params} />}
       </>}</Data>
     </Section>
   </>;
+}
+
+const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+const countryNames = new Intl.DisplayNames(undefined, { type: 'region' });
+
+function duration(seconds: number) {
+  if (seconds >= 86400) return count.format(Math.floor(seconds / 86400)) + 'd';
+  if (seconds >= 3600) return count.format(Math.floor(seconds / 3600)) + 'h';
+  if (seconds >= 60) return count.format(Math.floor(seconds / 60)) + 'm';
+  return seconds + 's';
+}
+
+function GroupedAlerts({ params }: { params: URLSearchParams }) {
+  const { query, refresh } = useQuery('alerts/groups?' + params, alertGroupsSchema);
+  return <Data query={query} onRetry={refresh}>{data => data.groups.length ? <>
+    <Table columns={['Last Alert', 'Source', 'Detection and Scenarios', 'Alert Context']}>{data.groups.map(group => {
+      const last = new Date(group.Last * 1000);
+      const code = group.Country.toUpperCase();
+      const country = /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...Array.from(code, ch => 0x1f1e6 + ch.charCodeAt(0) - 65)) +
+        ' ' + (countryNames.of(code) ?? code) : '';
+      const drilldown = new URLSearchParams(params);
+      drilldown.delete('page');
+      drilldown.set('view', 'signals');
+      drilldown.set('source', group.Value);
+      return <tr key={group.Value}>
+        <td><strong>{relativeTime.format(Math.min(0, Math.round((last.getTime() - Date.now()) / 60000)), 'minute')}</strong>
+          <div className="muted"><time dateTime={last.toISOString()}>{last.toLocaleString()}</time></div>
+          <div>{count.format(group.Count)} {group.Count === 1 ? 'alert' : 'alerts'} over {duration(group.Last - group.First)}</div>
+          <div className="muted">Started: {group.Started ? new Date(group.Started * 1000).toLocaleString() : 'Not reported'}</div></td>
+        <td><code>{group.Value}</code> <span className="pill" title="Based on local policy, enabled feeds, and reported signals">{group.Reputation}</span>
+          {(country || group.ASName) && <div className="muted">{[country, group.ASName].filter(Boolean).join(' · ')}</div>}
+          <Link className="text-link" to={{ pathname: '/alerts', search: drilldown.toString() }}>View {count.format(group.Count)} {group.Count === 1 ? 'alert' : 'alerts'}</Link></td>
+        <td>{group.Kinds.map(item => <div key={item.value}>{({ crowdsec: 'Log Detection', waf: 'WAF' } as Record<string, string>)[item.value] ?? item.value} ×{item.count}</div>)}
+          {group.Scenarios.map(item => <Link key={item.value} className="pill text-link" to={{ pathname: '/alerts/scenario',
+            search: new URLSearchParams([...preserveRange(params), ['scenario', item.value]]).toString() }}>{item.value} ×{item.count}</Link>)}</td>
+        <td>{group.Context.length ? group.Context.map(item => <span className="pill" key={item.value}>{item.value} ×{item.count}</span>) : <span className="muted">None reported</span>}</td>
+      </tr>;
+    })}</Table>
+    <AlertPagination page={data.page} hasNext={data.hasNext} />
+  </> : <Empty>No matching alerts. Try a different filter or time range.</Empty>}</Data>;
 }
 
 function Facet({ name, label, values, selected }: { name: string; label: string; values: { value: string; count: number }[]; selected: string }) {
