@@ -20,15 +20,15 @@ export function Remediation({ session }: { session: Session }) {
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Packet surge" hint="Latest completed UTC hour versus the previous 24 hours with telemetry.">
         <Table columns={['Status', 'Blocked packets', 'Baseline per hour', 'Hours reported']}>
-          <tr><td>{data.surge.Hours < 6 ? 'Collecting baseline' : data.surging ? 'Surge detected' : 'No surge detected'}</td>
+          <tr><td className="whitespace-nowrap">{data.surge.Hours < 6 ? 'Collecting baseline' : data.surging ? 'Surge detected' : 'No surge detected'}</td>
             <td>{count.format(data.surge.Blocked)}</td><td>{count.format(Math.round(data.surge.Baseline))}</td><td>{data.surge.Hours}</td></tr>
         </Table>
       </Section>
       <Section title="Traffic by bouncer" hint="Reported windows ending in the selected time range. Processed counts may not include origin labels.">
         {data.totals?.length ? <Table columns={['Engine', 'Bouncer', 'Origin', 'Unit', 'Blocked', 'Processed']}>
           {data.totals.map(item => <tr key={JSON.stringify([item.Machine, item.Bouncer, item.Origin, item.Unit])}>
-            <td>{item.Machine}</td><td>{item.Bouncer}</td><td>{item.Origin || 'Not reported'}</td>
-            <td>{item.Unit}</td><td>{count.format(item.Dropped)}</td><td>{count.format(item.Processed)}</td></tr>)}
+            <td className="whitespace-nowrap">{item.Machine}</td><td className="whitespace-nowrap">{item.Bouncer}</td><td>{item.Origin || 'Not reported'}</td>
+            <td>{item.Unit}</td><td className="tabular-nums">{count.format(item.Dropped)}</td><td className="tabular-nums">{count.format(item.Processed)}</td></tr>)}
         </Table> : <Empty>No remediation metrics reported in this range.</Empty>}
       </Section>
     </>}</Data>

@@ -157,6 +157,8 @@ td code + .pill { margin-left: 6px; }
 .pill.unknown .status-dot { background: var(--quiet); }
 .strong { font-weight: 650; }
 td.strong svg { display: inline; margin-right: 6px; color: var(--muted); }
+.fleet-name { white-space: nowrap; }
+.fleet-name svg { vertical-align: text-bottom; }
 .muted { color: var(--muted); }
 .text-link { display: inline-flex; gap: 6px; align-items: center; font-weight: 630; color: var(--accent); }
 .text-link:hover { text-decoration: underline; }

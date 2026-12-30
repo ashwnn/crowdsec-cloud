@@ -19,7 +19,7 @@ export function Fleet({ session }: { session: Session }) {
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Engine inventory" hint="Health reflects the freshness of reported telemetry.">
         {data.watchers.length ? <Table columns={['Engine', 'Reporting status', 'Last seen (UTC)', 'Alerts · 24h']}>{data.watchers.map(engine => <tr key={engine.Name}>
-          <td className="strong"><Link className="text-link" to={'/fleet/' + encodeURIComponent(engine.Name)}><Server size={14} aria-hidden="true" />{engine.DisplayName || engine.Name}</Link></td>
+          <td className="strong"><Link className="text-link fleet-name" to={'/fleet/' + encodeURIComponent(engine.Name)}><Server size={14} aria-hidden="true" />{engine.DisplayName || engine.Name}</Link></td>
           <td><span className={'pill ' + (engine.State === 'active' ? engine.Age : 'stale')}><span className="status-dot" />{engine.State === 'active' ? engine.Status : engine.State}</span></td>
           <td className="muted">{engine.Reported || '—'}</td><td className="trend-cell tabular-nums"><Spark points={engine.Trend} />{count.format(engine.Alerts)}</td>
         </tr>)}</Table> : <Empty>No engines have been provisioned.</Empty>}
