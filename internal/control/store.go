@@ -158,7 +158,21 @@ CREATE TABLE feed_size_history (
 	day INTEGER NOT NULL,
 	size INTEGER NOT NULL,
 	PRIMARY KEY (source, day)
-);`}
+);`, `
+ALTER TABLE console_users ADD COLUMN disabled INTEGER NOT NULL DEFAULT 0 CHECK (disabled IN (0, 1));
+CREATE TRIGGER console_last_admin_update BEFORE UPDATE OF role, disabled ON console_users
+WHEN OLD.role = 'admin' AND OLD.disabled = 0 AND (NEW.role <> 'admin' OR NEW.disabled = 1)
+	AND NOT EXISTS (SELECT 1 FROM console_users WHERE role = 'admin' AND disabled = 0 AND name <> OLD.name)
+BEGIN
+	SELECT RAISE(ABORT, 'last active administrator');
+END;
+CREATE TRIGGER console_last_admin_delete BEFORE DELETE ON console_users
+WHEN OLD.role = 'admin' AND OLD.disabled = 0
+	AND NOT EXISTS (SELECT 1 FROM console_users WHERE role = 'admin' AND disabled = 0 AND name <> OLD.name)
+BEGIN
+	SELECT RAISE(ABORT, 'last active administrator');
+END;
+`}
 
 func migrate(ctx context.Context, db *sql.DB) error {
 	tx, err := db.BeginTx(ctx, nil)
@@ -198,14 +212,27 @@ func (s *Store) signingKey(ctx context.Context) ([]byte, error) {
 
 var errMachineExists = errors.New("machine already exists")
 
-func (s *Store) createMachine(ctx context.Context, id string, hash []byte) error {
-	res, err := s.db.ExecContext(ctx, "INSERT INTO machines (id, password_hash, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", id, hash, time.Now().Unix())
+func (s *Store) createMachine(ctx context.Context, id string, hash []byte, actor string) error {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	res, err := tx.ExecContext(ctx, "INSERT INTO machines (id, password_hash, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", id, hash, time.Now().Unix())
 	if err != nil {
 		return err
 	}
 	n, err := res.RowsAffected()
-	if err == nil && n == 0 {
+	if err != nil {
+		return err
+	}
+	if n == 0 {
 		return errMachineExists
 	}
-	return err
+	if actor != "" {
+		if err := consoleAudit(ctx, tx, actor, "agent.create", id); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
 }

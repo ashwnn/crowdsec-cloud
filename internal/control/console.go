@@ -37,6 +37,7 @@ type consoleData struct {
 	Alerts                                        []recentAlert
 	Identity                                      consoleIdentity
 	Page, Title, Filter, Watcher, Source, Message string
+	Notice                                        string
 	Stats                                         overviewStats
 	Policies                                      []policyRow
 	Feeds                                         []feedRow
@@ -45,7 +46,10 @@ type consoleData struct {
 	Token                                         string
 	TOTPSeed                                      string
 	TOTPEnabled                                   bool
-	Users, Tokens, Audit                          []settingsRow
+	AgentCredentials                              string
+	AgentCA, AgentLoopback, AgentConfigured       bool
+	Users                                         []consoleUserRow
+	Tokens, Audit                                 []settingsRow
 }
 
 func (a *api) console(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
@@ -53,6 +57,10 @@ func (a *api) console(w http.ResponseWriter, r *http.Request, identity consoleId
 	if err != nil {
 		failure(w, err)
 		return
+	}
+	data.Notice = a.takeConsoleNotice(w, r)
+	if data.Page == "fleet" {
+		a.consoleFleetConfig(&data)
 	}
 	a.renderConsole(w, data, http.StatusOK)
 }

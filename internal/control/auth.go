@@ -12,6 +12,7 @@ import (
 	"net/http"
 	"net/url"
 	"regexp"
+	"strconv"
 	"strings"
 	"time"
 
@@ -27,18 +28,27 @@ var machinePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$`)
 
 // Provision creates a machine and returns a randomly generated password once.
 func (s *Store) Provision(ctx context.Context, id string) (string, error) {
+	return s.provision(ctx, id, "")
+}
+
+func (s *Store) provision(ctx context.Context, id, actor string) (string, error) {
 	var random [32]byte
 	rand.Read(random[:])
 	password := base64.RawURLEncoding.EncodeToString(random[:])
-	if err := s.register(ctx, id, password); err != nil {
+	if err := s.register(ctx, id, password, actor); err != nil {
 		return "", err
 	}
 	return password, nil
 }
 
+// OnlineCredentials formats the credentials consumed by an existing CrowdSec engine.
+func OnlineCredentials(base *url.URL, id, password string) string {
+	return fmt.Sprintf("url: %s\nlogin: %s\npassword: %s\n", strconv.Quote(base.String()), strconv.Quote(id), strconv.Quote(password))
+}
+
 var errInvalidCredentials = errors.New("invalid machine_id or password")
 
-func (s *Store) register(ctx context.Context, id, password string) error {
+func (s *Store) register(ctx context.Context, id, password, actor string) error {
 	if !machinePattern.MatchString(id) || len(password) < 16 || len(password) > 72 {
 		return errInvalidCredentials
 	}
@@ -46,7 +56,7 @@ func (s *Store) register(ctx context.Context, id, password string) error {
 	if err != nil {
 		return err
 	}
-	return s.createMachine(ctx, id, hash)
+	return s.createMachine(ctx, id, hash, actor)
 }
 
 type watcherRequest struct {
@@ -64,7 +74,7 @@ func (a *api) register(w http.ResponseWriter, r *http.Request) {
 	if !readJSON(w, r, &req, 256<<10) {
 		return
 	}
-	switch err := a.store.register(r.Context(), req.MachineID, req.Password); {
+	switch err := a.store.register(r.Context(), req.MachineID, req.Password, ""); {
 	case errors.Is(err, errInvalidCredentials):
 		replyError(w, http.StatusBadRequest, err.Error())
 	case errors.Is(err, errMachineExists):

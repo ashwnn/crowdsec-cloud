@@ -1,7 +1,10 @@
 package main
 
 import (
+	"bytes"
 	"context"
+	"crypto/x509"
+	"encoding/pem"
 	"errors"
 	"flag"
 	"fmt"
@@ -10,7 +13,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"strconv"
 	"syscall"
 	"time"
 
@@ -90,7 +92,7 @@ func provision(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Printf("url: %s\nlogin: %s\npassword: %s\n", strconv.Quote(base.String()), strconv.Quote(*machine), strconv.Quote(password))
+	_, err = fmt.Print(control.OnlineCredentials(base, *machine, password))
 	return err
 }
 
@@ -101,6 +103,7 @@ func serve(ctx context.Context, args []string) error {
 	public := flags.String("public-url", "http://127.0.0.1:8080/", "advertised HTTP(S) origin")
 	cert := flags.String("tls-cert", "", "TLS certificate file")
 	key := flags.String("tls-key", "", "TLS key file")
+	ca := flags.String("tls-ca", "", "public CA certificates for direct TLS agent onboarding")
 	insecure := flags.Bool("allow-plain-http", false, "allow cleartext on a non-loopback listener behind a trusted TLS proxy")
 	console := flags.Bool("console", false, "enable the browser console after provisioning an administrator")
 	if err := flags.Parse(args); err != nil {
@@ -120,6 +123,16 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	var caPEM []byte
+	if *ca != "" {
+		if *cert == "" || base.Scheme != "https" {
+			return errors.New("--tls-ca requires direct TLS and an HTTPS public URL")
+		}
+		caPEM, err = readTLSCA(*ca)
+		if err != nil {
+			return err
+		}
+	}
 	store, err := control.Open(ctx, *path)
 	if err != nil {
 		return err
@@ -129,6 +142,7 @@ func serve(ctx context.Context, args []string) error {
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
 		ConsolePassword: os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
 		ConsoleEnabled:  *console,
+		ConsoleTLSCA:    caPEM,
 	})
 	if err != nil {
 		return err
@@ -136,6 +150,35 @@ func serve(ctx context.Context, args []string) error {
 	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	return runServer(ctx, server, *cert, *key)
+}
+
+func readTLSCA(path string) ([]byte, error) {
+	raw, err := os.ReadFile(path)
+	if err != nil {
+		return nil, err
+	}
+	var public bytes.Buffer
+	for remaining := bytes.TrimSpace(raw); len(remaining) > 0; remaining = bytes.TrimSpace(remaining) {
+		if !bytes.HasPrefix(remaining, []byte("-----BEGIN CERTIFICATE-----")) {
+			return nil, errors.New("--tls-ca must contain only PEM CA certificates")
+		}
+		var block *pem.Block
+		block, remaining = pem.Decode(remaining)
+		if block == nil || block.Type != "CERTIFICATE" {
+			return nil, errors.New("--tls-ca must contain only PEM CA certificates")
+		}
+		cert, err := x509.ParseCertificate(block.Bytes)
+		if err != nil || !cert.IsCA {
+			return nil, errors.New("--tls-ca contains an invalid certificate or a non-CA certificate")
+		}
+		if err := pem.Encode(&public, &pem.Block{Type: "CERTIFICATE", Bytes: cert.Raw}); err != nil {
+			return nil, err
+		}
+	}
+	if public.Len() == 0 {
+		return nil, errors.New("--tls-ca is empty")
+	}
+	return public.Bytes(), nil
 }
 
 func runServer(ctx context.Context, server *http.Server, cert, key string) error {

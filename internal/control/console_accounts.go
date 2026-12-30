@@ -22,7 +22,7 @@ func (s *Store) addConsoleUser(ctx context.Context, actor, name, role, password 
 		return err
 	}
 	return s.consoleChange(ctx, actor, "user.create", name, func(tx *sql.Tx) error {
-		res, err := tx.ExecContext(ctx, "INSERT INTO console_users VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING",
+		res, err := tx.ExecContext(ctx, "INSERT INTO console_users (name, password_hash, role, created_at) VALUES (?, ?, ?, ?) ON CONFLICT(name) DO NOTHING",
 			name, hash, role, time.Now().Unix())
 		if err != nil {
 			return err
@@ -45,12 +45,52 @@ func (s *Store) changeConsolePassword(ctx context.Context, actor, name, password
 		if err := tx.QueryRowContext(ctx, "UPDATE console_users SET password_hash = ? WHERE name = ? RETURNING name", hash, name).Scan(&found); err != nil {
 			return err
 		}
-		if _, err := tx.ExecContext(ctx, "DELETE FROM console_sessions WHERE username = ?", name); err != nil {
+		return revokeUserAccess(ctx, tx, name)
+	})
+}
+
+var errLastConsoleAdmin = errors.New("Keep at least one active administrator.")
+
+func (s *Store) manageConsoleUser(ctx context.Context, actor, name, operation, role string) error {
+	return s.consoleChange(ctx, actor, operation, name, func(tx *sql.Tx) error {
+		var currentRole string
+		var disabled, otherAdmin bool
+		if err := tx.QueryRowContext(ctx, `SELECT role, disabled,
+			EXISTS(SELECT 1 FROM console_users WHERE role = 'admin' AND disabled = 0 AND name <> ?)
+			FROM console_users WHERE name = ?`, name, name).Scan(&currentRole, &disabled, &otherAdmin); err != nil {
 			return err
 		}
-		_, err := tx.ExecContext(ctx, "DELETE FROM console_tokens WHERE username = ?", name)
-		return err
+		if currentRole == "admin" && !disabled && !otherAdmin &&
+			(operation == "user.delete" || operation == "user.disable" || operation == "user.role" && role != "admin") {
+			return errLastConsoleAdmin
+		}
+		var err error
+		switch operation {
+		case "user.role":
+			if role != "admin" && role != "viewer" {
+				return errors.New("invalid role")
+			}
+			_, err = tx.ExecContext(ctx, "UPDATE console_users SET role = ? WHERE name = ?", role, name)
+		case "user.disable", "user.enable":
+			_, err = tx.ExecContext(ctx, "UPDATE console_users SET disabled = ? WHERE name = ?", operation == "user.disable", name)
+		case "user.delete":
+			_, err = tx.ExecContext(ctx, "DELETE FROM console_users WHERE name = ?", name)
+		default:
+			return errors.New("invalid user operation")
+		}
+		if err != nil {
+			return err
+		}
+		return revokeUserAccess(ctx, tx, name)
 	})
+}
+
+func revokeUserAccess(ctx context.Context, tx *sql.Tx, name string) error {
+	if _, err := tx.ExecContext(ctx, "DELETE FROM console_sessions WHERE username = ?", name); err != nil {
+		return err
+	}
+	_, err := tx.ExecContext(ctx, "DELETE FROM console_tokens WHERE username = ?", name)
+	return err
 }
 
 func (s *Store) consoleChange(ctx context.Context, actor, action, target string, change func(*sql.Tx) error) error {
@@ -98,7 +138,8 @@ func (a *api) automationStatus(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	var exists bool
-	err := a.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM console_tokens WHERE digest = ? AND expires_at > ?)`,
+	err := a.store.db.QueryRowContext(ctx, `SELECT EXISTS(SELECT 1 FROM console_tokens t JOIN console_users u
+		ON u.name = t.username WHERE t.digest = ? AND t.expires_at > ? AND u.disabled = 0)`,
 		consoleDigest(raw), time.Now().Unix()).Scan(&exists)
 	if err != nil {
 		failure(w, err)
@@ -119,44 +160,80 @@ func (a *api) automationStatus(w http.ResponseWriter, r *http.Request) {
 }
 
 type settingsRow struct{ Name, Detail, Date string }
+type consoleUserRow struct {
+	Name, Role          string
+	Disabled, LastAdmin bool
+}
 
 func (a *api) consoleSettings(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
 	ctx := r.Context()
-	var token, message string
+	var token, message, notice string
 	if r.Method == http.MethodPost {
 		var err error
 		name := strings.ToLower(strings.TrimSpace(r.PostForm.Get("username")))
 		switch r.PostForm.Get("operation") {
 		case "user.create":
+			notice = "user-created"
 			err = a.store.addConsoleUser(ctx, identity.Name, name, r.PostForm.Get("role"), r.PostForm.Get("password"))
 		case "user.password":
+			notice = "password-changed"
 			err = a.store.changeConsolePassword(ctx, identity.Name, name, r.PostForm.Get("password"))
 			if err == nil && name == identity.Name {
 				a.setConsoleCookie(w, "session", "", -1)
-				http.Redirect(w, r, "/console/login", http.StatusSeeOther)
+				a.consoleRedirect(w, r, "/console/login", "password-sign-in")
+				return
+			}
+		case "user.role", "user.disable", "user.enable", "user.delete":
+			operation := r.PostForm.Get("operation")
+			notice = "user-updated"
+			if operation == "user.delete" {
+				notice = "user-deleted"
+			}
+			err = a.store.manageConsoleUser(ctx, identity.Name, name, operation, r.PostForm.Get("role"))
+			if err == nil && name == identity.Name {
+				a.setConsoleCookie(w, "session", "", -1)
+				a.consoleRedirect(w, r, "/console/login", notice)
 				return
 			}
 		case "token.create":
 			token, err = a.store.createAutomationToken(ctx, identity.Name, r.PostForm.Get("label"))
 		case "token.revoke":
+			notice = "token-revoked"
 			err = a.store.revokeAutomationToken(ctx, identity.Name, r.PostForm.Get("id"))
 		default:
-			http.Error(w, "Unknown settings operation", http.StatusBadRequest)
-			return
+			err = errors.New("unknown settings operation")
 		}
 		if err != nil {
 			token, message = "", "No changes saved. Check the submitted values."
+			if errors.Is(err, errLastConsoleAdmin) {
+				message = errLastConsoleAdmin.Error()
+			}
 		} else if token == "" {
-			http.Redirect(w, r, "/console/settings", http.StatusSeeOther)
+			a.consoleRedirect(w, r, "/console/settings", notice)
 			return
+		} else {
+			notice = "Automation token created."
 		}
+	} else {
+		notice = a.takeConsoleNotice(w, r)
+	}
+	users, err := consoleRows(ctx, a.store.db, `SELECT name, role, disabled,
+		role = 'admin' AND disabled = 0 AND NOT EXISTS (
+			SELECT 1 FROM console_users other WHERE other.role = 'admin' AND other.disabled = 0 AND other.name <> u.name)
+		FROM console_users u ORDER BY name LIMIT 100`, func(row *sql.Rows) (consoleUserRow, error) {
+		var item consoleUserRow
+		err := row.Scan(&item.Name, &item.Role, &item.Disabled, &item.LastAdmin)
+		return item, err
+	})
+	if err != nil {
+		failure(w, err)
+		return
 	}
 	queries := []string{
-		"SELECT name, role, created_at FROM console_users ORDER BY name LIMIT 100",
 		"SELECT id, label, expires_at FROM console_tokens WHERE expires_at > unixepoch() ORDER BY expires_at DESC LIMIT 100",
 		"SELECT actor, action || ' · ' || target, created_at FROM console_audit ORDER BY id DESC LIMIT 100",
 	}
-	var rows [3][]settingsRow
+	var rows [2][]settingsRow
 	for i, query := range queries {
 		var err error
 		rows[i], err = consoleRows(ctx, a.store.db, query, func(row *sql.Rows) (settingsRow, error) {
@@ -176,5 +253,5 @@ func (a *api) consoleSettings(w http.ResponseWriter, r *http.Request, identity c
 		status = http.StatusBadRequest
 	}
 	a.renderConsole(w, consoleData{Page: "settings", Title: "Settings", Identity: identity,
-		Token: token, Message: message, Users: rows[0], Tokens: rows[1], Audit: rows[2]}, status)
+		Token: token, Message: message, Notice: notice, Users: users, Tokens: rows[0], Audit: rows[1]}, status)
 }

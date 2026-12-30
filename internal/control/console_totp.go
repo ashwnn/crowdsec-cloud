@@ -31,6 +31,7 @@ func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity c
 		return
 	}
 	if r.Method == http.MethodGet {
+		data.Notice = a.takeConsoleNotice(w, r)
 		a.renderConsole(w, data, http.StatusOK)
 		return
 	}
@@ -39,6 +40,7 @@ func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity c
 		var seed [20]byte
 		rand.Read(seed[:])
 		data.TOTPSeed = totpEncoding.EncodeToString(seed[:])
+		data.Notice = "Setup key created. Enter the code from your authenticator to finish."
 		a.renderConsole(w, data, http.StatusOK)
 		return
 	}
@@ -54,13 +56,13 @@ func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity c
 		return
 	}
 	a.setConsoleCookie(w, "session", "", -1)
-	http.Redirect(w, r, "/console/login", http.StatusSeeOther)
+	a.consoleRedirect(w, r, "/console/login", "security-updated")
 }
 
 func (a *api) changeConsoleTOTP(r *http.Request, name string, enabled bool) error {
 	ctx, form := r.Context(), r.PostForm
 	var hash []byte
-	if err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ?", name).Scan(&hash); err != nil {
+	if err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", name).Scan(&hash); err != nil {
 		return err
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(form.Get("password"))) != nil {

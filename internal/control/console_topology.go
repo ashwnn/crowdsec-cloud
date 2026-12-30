@@ -13,6 +13,7 @@ import (
 type topologyNode struct {
 	X, Y                        int
 	Name, Label, Detail, Status string
+	Wide                        bool
 }
 
 type topologyGraph struct {
@@ -44,12 +45,12 @@ func (s *Store) consoleTopology(ctx context.Context, now time.Time) (topologyGra
 	graph.Watchers, graph.Bouncers, graph.Feeds = len(watchers), len(bouncers), len(feeds)
 	graph.Height = 84 + 62*max(2, len(watchers), len(bouncers), len(feeds))
 	center := graph.Height/2 - 24
-	graph.Nodes = append(graph.Nodes, topologyNode{260, center, "Control plane", "Control plane", "Private CAPI", "fresh"})
+	graph.Nodes = append(graph.Nodes, topologyNode{260, center, "Control plane", "Control plane", "Private CAPI", "fresh", false})
 	watcherY := make(map[string]int)
 	for i, watcher := range watchers {
 		y := topologyY(i, len(watchers), center)
 		watcherY[watcher.Name] = y
-		graph.Nodes = append(graph.Nodes, topologyNode{500, y, watcher.Name, topologyLabel(watcher.Name), watcher.Status, watcher.Age})
+		graph.Nodes = append(graph.Nodes, topologyNode{500, y, watcher.Name, topologyLabel(watcher.Name, 23), watcher.Status, watcher.Age, false})
 		graph.edge(450, center, 500, y)
 	}
 	for i, bouncer := range bouncers {
@@ -65,7 +66,7 @@ func (s *Store) consoleTopology(ctx context.Context, now time.Time) (topologyGra
 		if bouncer.kind != "" && bouncer.kind != name {
 			name += " · " + bouncer.kind
 		}
-		graph.Nodes = append(graph.Nodes, topologyNode{740, y, name, topologyLabel(name), detail, status})
+		graph.Nodes = append(graph.Nodes, topologyNode{740, y, name, topologyLabel(name, 35), detail, status, true})
 		if wy, ok := watcherY[bouncer.watcher]; ok {
 			graph.edge(690, wy, 740, y)
 		}
@@ -80,19 +81,19 @@ func (s *Store) consoleTopology(ctx context.Context, now time.Time) (topologyGra
 			}
 			graph.edge(210, y, 260, center)
 		}
-		graph.Nodes = append(graph.Nodes, topologyNode{20, y, feed.Name, topologyLabel(feed.Name), detail, status})
+		graph.Nodes = append(graph.Nodes, topologyNode{20, y, feed.Name, topologyLabel(feed.Name, 23), detail, status, false})
 	}
 	return graph, nil
 }
 
 func topologyY(index, count, center int) int { return center + (2*index-count+1)*31 }
 
-func topologyLabel(name string) string {
+func topologyLabel(name string, limit int) string {
 	runes := []rune(name)
-	if len(runes) <= 23 {
+	if len(runes) <= limit {
 		return name
 	}
-	return string(runes[:22]) + "…"
+	return string(runes[:limit-1]) + "…"
 }
 
 func (g *topologyGraph) edge(x, y, endX, endY int) {

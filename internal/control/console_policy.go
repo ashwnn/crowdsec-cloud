@@ -128,6 +128,7 @@ func (s *Store) consoleFeedEntries(ctx context.Context, query url.Values, now ti
 func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
 	page := strings.TrimPrefix(r.URL.Path, "/console/")
 	var err error
+	notice := "feed-updated"
 	if page == "blocklists" {
 		err = a.store.updateConsoleFeed(r, identity.Name)
 	} else {
@@ -139,8 +140,10 @@ func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity 
 		form := r.PostForm
 		switch form.Get("operation") {
 		case "remove":
-			err = a.store.changePolicy(r.Context(), identity.Name, action, form.Get("value"), form.Get("reason"), now.Unix(), 0, true)
+			notice = "policy-removed"
+			err = a.store.changePolicy(r.Context(), identity.Name, action, form.Get("value"), "Removed in console", now.Unix(), 0, true)
 		case "save":
+			notice = "policy-saved"
 			var ttl time.Duration
 			ttl, err = time.ParseDuration(form.Get("duration"))
 			if err == nil && ttl >= time.Minute && ttl <= 365*24*time.Hour {
@@ -153,7 +156,7 @@ func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity 
 		}
 	}
 	if err == nil {
-		http.Redirect(w, r, r.URL.Path, http.StatusSeeOther)
+		a.consoleRedirect(w, r, r.URL.RequestURI(), notice)
 		return
 	}
 	data, err := a.store.loadConsole(r, identity)

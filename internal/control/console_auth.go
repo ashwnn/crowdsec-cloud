@@ -29,7 +29,7 @@ func (i consoleIdentity) Admin() bool { return i.Role == "admin" }
 
 func (s *Store) requireConsoleAdmin(ctx context.Context) error {
 	var exists bool
-	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM console_users WHERE role = 'admin')").Scan(&exists); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM console_users WHERE role = 'admin' AND disabled = 0)").Scan(&exists); err != nil {
 		return err
 	}
 	if !exists {
@@ -41,7 +41,7 @@ func (s *Store) requireConsoleAdmin(ctx context.Context) error {
 // BootstrapConsole creates the first admin without replacing an existing account.
 func (s *Store) BootstrapConsole(ctx context.Context, password string) error {
 	var exists bool
-	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM console_users WHERE role = 'admin')").Scan(&exists); err != nil {
+	if err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM console_users WHERE role = 'admin' AND disabled = 0)").Scan(&exists); err != nil {
 		return err
 	}
 	if exists {
@@ -56,8 +56,8 @@ func (s *Store) BootstrapConsole(ctx context.Context, password string) error {
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, `INSERT INTO console_users SELECT 'admin', ?, 'admin', ?
-		WHERE NOT EXISTS (SELECT 1 FROM console_users WHERE role = 'admin')`, hash, time.Now().Unix())
+	res, err := tx.ExecContext(ctx, `INSERT INTO console_users (name, password_hash, role, created_at) SELECT 'admin', ?, 'admin', ?
+		WHERE NOT EXISTS (SELECT 1 FROM console_users WHERE role = 'admin' AND disabled = 0)`, hash, time.Now().Unix())
 	if err != nil {
 		return err
 	}
@@ -145,6 +145,8 @@ func (a *api) consoleRoutes(mux *http.ServeMux) {
 	}
 	mux.HandleFunc("GET /console/style.css", serveConsoleCSS)
 	mux.HandleFunc("GET /console/theme.js", serveConsoleTheme)
+	mux.HandleFunc("POST /console/fleet", a.consoleAccess(true, a.consoleAddAgent))
+	mux.HandleFunc("GET /console/fleet/ca.crt", a.consoleAccess(true, a.consoleAgentCA))
 	mux.HandleFunc("GET /api/v1/automation/status", a.automationStatus)
 	mux.HandleFunc("GET /console/settings", a.consoleAccess(true, a.consoleSettings))
 	mux.HandleFunc("POST /console/settings", a.consoleAccess(true, a.consoleSettings))
@@ -173,6 +175,7 @@ var consoleLoginPage = template.Must(template.New("login").Parse(`<!doctype html
 <title>Sign in · CrowdSec Cloud</title><script src="/console/theme.js"></script><link rel="stylesheet" href="/console/style.css">
 <main class="login"><div class="wordmark"><span aria-hidden="true">◈</span> CrowdSec Cloud</div>
 <section class="surface"><h1>Sign in</h1><p>Access your private control plane.</p>
+{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
 {{if .Error}}<p role="alert">Unable to sign in. Check your credentials and try again.</p>{{end}}
 <form class="stack" method="post" action="/console/login"><input type="hidden" name="csrf" value="{{.CSRF}}">
 <label>Username <input required name="username" autocomplete="username" maxlength="32"></label>
@@ -184,7 +187,7 @@ var consoleLoginPage = template.Must(template.New("login").Parse(`<!doctype html
 func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
 	consoleHeaders(w)
 	if r.Method == http.MethodGet {
-		a.renderConsoleSignIn(w, http.StatusOK)
+		a.renderConsoleSignIn(w, http.StatusOK, a.takeConsoleNotice(w, r))
 		return
 	}
 	csrf := a.consoleCookie(r, "login")
@@ -200,13 +203,13 @@ func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
 	ctx := r.Context()
 	user := strings.ToLower(strings.TrimSpace(r.PostForm.Get("username")))
 	hash := a.dummyHash
-	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ?", user).Scan(&hash)
+	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", user).Scan(&hash)
 	if err != nil && !errors.Is(err, sql.ErrNoRows) {
 		failure(w, err)
 		return
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(r.PostForm.Get("password"))) != nil || err != nil {
-		a.renderConsoleSignIn(w, http.StatusUnauthorized)
+		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
 		return
 	}
 	valid, err := a.verifyConsoleTOTP(ctx, user, r.PostForm.Get("code"), time.Now())
@@ -215,31 +218,35 @@ func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if !valid {
-		a.renderConsoleSignIn(w, http.StatusUnauthorized)
+		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
 		return
 	}
 	token := randomConsoleToken()
-	if err := a.store.createSession(ctx, user, token); err != nil {
+	if err := a.store.createSession(ctx, user, token, hash); errors.Is(err, sql.ErrNoRows) {
+		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
+		return
+	} else if err != nil {
 		failure(w, err)
 		return
 	}
 	a.setConsoleCookie(w, "login", "", -1)
 	a.setConsoleCookie(w, "session", token, int(sessionTTL.Seconds()))
-	http.Redirect(w, r, "/console/", http.StatusSeeOther)
+	a.consoleRedirect(w, r, "/console/", "signed-in")
 }
 
-func (a *api) renderConsoleSignIn(w http.ResponseWriter, status int) {
+func (a *api) renderConsoleSignIn(w http.ResponseWriter, status int, notice string) {
 	token := randomConsoleToken()
 	a.setConsoleCookie(w, "login", token, 600)
 	w.Header().Set("Content-Type", "text/html; charset=utf-8")
 	w.WriteHeader(status)
 	_ = consoleLoginPage.Execute(w, struct {
-		CSRF  string
-		Error bool
-	}{token, status != http.StatusOK})
+		CSRF   string
+		Error  bool
+		Notice string
+	}{token, status != http.StatusOK, notice})
 }
 
-func (s *Store) createSession(ctx context.Context, user, token string) error {
+func (s *Store) createSession(ctx context.Context, user, token string, hash []byte) error {
 	now := time.Now()
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
@@ -249,7 +256,10 @@ func (s *Store) createSession(ctx context.Context, user, token string) error {
 	if _, err := tx.ExecContext(ctx, "DELETE FROM console_sessions WHERE expires_at <= ?", now.Unix()); err != nil {
 		return err
 	}
-	if _, err := tx.ExecContext(ctx, "INSERT INTO console_sessions VALUES (?, ?, ?)", consoleDigest(token), user, now.Add(sessionTTL).Unix()); err != nil {
+	var name string
+	if err := tx.QueryRowContext(ctx, `INSERT INTO console_sessions
+		SELECT ?, name, ? FROM console_users WHERE name = ? AND disabled = 0 AND password_hash = ?
+		RETURNING username`, consoleDigest(token), now.Add(sessionTTL).Unix(), user, hash).Scan(&name); err != nil {
 		return err
 	}
 	return tx.Commit()
@@ -261,7 +271,7 @@ func (a *api) consoleAccess(admin bool, next func(http.ResponseWriter, *http.Req
 		token := a.consoleCookie(r, "session")
 		var identity consoleIdentity
 		err := a.store.db.QueryRowContext(r.Context(), `SELECT u.name, u.role FROM console_sessions s
-			JOIN console_users u ON u.name = s.username WHERE s.digest = ? AND s.expires_at > ?`,
+			JOIN console_users u ON u.name = s.username WHERE s.digest = ? AND s.expires_at > ? AND u.disabled = 0`,
 			consoleDigest(token), time.Now().Unix()).Scan(&identity.Name, &identity.Role)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Redirect(w, r, "/console/login", http.StatusSeeOther)
@@ -290,7 +300,7 @@ func (a *api) consoleSignOut(w http.ResponseWriter, r *http.Request, _ consoleId
 		return
 	}
 	a.setConsoleCookie(w, "session", "", -1)
-	http.Redirect(w, r, "/console/login", http.StatusSeeOther)
+	a.consoleRedirect(w, r, "/console/login", "signed-out")
 }
 
 type loginThrottle struct {

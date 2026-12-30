@@ -48,6 +48,21 @@ addresses; behind a proxy, use a per-client limit at the proxy as well.
 
 ## Connect an existing engine
 
+For homelab onboarding, sign in as an admin and open **Fleet → Add agent**.
+Create a unique watcher and copy the displayed `online_api_credentials.yaml`
+before leaving the page. On the CrowdSec host, place it at the path configured
+in `api.server.online_client.credentials_path` (normally
+`/etc/crowdsec/online_api_credentials.yaml`), make it readable only by the
+engine's account, and restart CrowdSec. Bouncers keep using the engine's LAPI.
+Use the public HTTPS URL before provisioning watchers on other hosts.
+
+For a private reverse-proxy CA, install that proxy's CA in the agent host or
+container trust store. If running the binary with direct TLS, supply
+`--tls-cert server.crt --tls-key server.key --tls-ca ca.crt` to also offer the
+public CA certificate in Fleet. Do not supply the CA private key.
+
+For scripted provisioning instead:
+
 ```sh
 umask 077
 docker compose exec -T cloud crowdsec-cloud provision --machine edge-01 \
@@ -58,9 +73,39 @@ Place the generated YAML at the engine's `api.server.online_client.credentials_p
 Ensure the public origin actually routes to the configured listener, and install the CA
 in the engine's OS or container trust store if using a private CA. Restart the
 engine. Bouncers still point at the engine's LAPI. Upstream `cscli capi register` targets the hosted API;
-use the provisioning command above. HTTP registration is disabled unless
+use the Fleet form or provisioning command above. HTTP registration is disabled unless
 `CROWDSEC_CLOUD_REGISTRATION_TOKEN` is set and supplied as a bearer token.
 The SQLite file contains sensitive state and must be backed up and protected.
+
+### Back up and upgrade
+
+Back up the whole `state` volume while the service is stopped; this preserves
+SQLite data, signing keys, users, and watcher registrations. From the checkout,
+save a private copy of `.env` and the reverse proxy configuration separately.
+For a consistent volume backup:
+
+```sh
+umask 077
+docker compose stop cloud
+docker compose run --rm -T --no-deps --entrypoint tar cloud \
+  -C /data -czf - . > "crowdsec-state-$(date +%F).tar.gz"
+docker compose start cloud
+```
+
+Store the archive privately. To restore, stop the service and extract the
+archive into a fresh `state` volume as the service user, before starting the
+service. Never run `docker compose down -v` on the live installation.
+To upgrade, take a backup, update the checkout to the desired revision, and
+run:
+
+```sh
+docker compose up -d --build --wait
+docker compose ps
+```
+
+Migrations run on startup. If an older binary cannot read an upgraded
+database, restore the pre-upgrade backup rather than starting it against
+the migrated volume.
 
 ## Private CAPI v3
 

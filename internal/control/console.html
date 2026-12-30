@@ -36,12 +36,13 @@
   </aside>
   <main id="main">
     <header class="page-head"><p>Private control plane</p><h1>{{.Title}}</h1></header>
-    {{if .Message}}<p class="notice" role="status">{{.Message}}</p>{{end}}
+    {{if .Message}}<p class="notice error" role="alert">{{.Message}}</p>{{end}}
+    {{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
     {{if eq .Page ""}}
       <div class="summary">
         <div><p>Alerts · 24h</p><strong>{{.Stats.Signals}}</strong></div>
         <div><p>Watchers</p><strong>{{.Stats.Watchers}}</strong></div>
-        <div><p>Active bans</p><strong>{{.Stats.Blocks}}</strong></div>
+        <div><p>Manual + correlated bans</p><strong>{{.Stats.Blocks}}</strong></div>
         <div><p>Active allows</p><strong>{{.Stats.Allows}}</strong></div>
       </div>
       <div class="split analytics">
@@ -65,6 +66,7 @@
       <div class="section-title"><h2>Watcher reports</h2><a href="/console/fleet">View fleet →</a></div>
       {{template "watchers" .}}
     {{else if eq .Page "fleet"}}
+      {{if .Identity.Admin}}{{template "add-agent" .}}{{end}}
       <p class="lede">Metrics are marked stale after 90 minutes. The freshness strip measures the latest metrics receipt; sparklines show hourly alerts, not uptime.</p>
       {{template "watchers" .}}
     {{else if eq .Page "alerts"}}
@@ -77,7 +79,7 @@
       </form>
       {{template "alerts" .}}
     {{else if or (eq .Page "decisions") (eq .Page "allowlists")}}
-      {{if eq .Page "decisions"}}<p class="lede">Review active manual and corroborated bans. Overlapping allows take precedence; automated bans expire or can be suppressed by an allow.</p>
+      {{if eq .Page "decisions"}}<p class="lede">Only manual and correlated bans are listed here. The Overview donut also counts active entries from <a href="/console/blocklists">Community blocklists</a>. Correlated bans expire automatically or can be suppressed with an allow.</p>
       {{else}}<p class="lede">Allow entries take precedence over overlapping central bans and feed ranges.</p>{{end}}
       {{if .Identity.Admin}}<form class="filters" method="post">
         <input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
@@ -85,12 +87,15 @@
         <label>Reason <input required name="reason" maxlength="256" placeholder="Why this change?"></label>
         <label>Duration <input name="duration" value="1h" maxlength="12"></label>
         <button name="operation" value="save">{{if eq .Page "decisions"}}Save ban{{else}}Save allow{{end}}</button>
-        <button class="quiet" name="operation" value="remove">Remove manual entry</button>
       </form>{{end}}
       <div class="table-scroll" tabindex="0" role="region" aria-label="Policy entries"><table>
-        <thead><tr><th scope="col">Value</th><th scope="col">Reason</th><th scope="col">Type</th><th scope="col">Expires · UTC</th></tr></thead>
-        <tbody>{{range .Policies}}<tr><td>{{.Value}}</td><td>{{.Reason}}</td><td>{{if .Manual}}Manual{{else}}Correlated{{end}}</td><td>{{.Expiry}}</td></tr>
-        {{else}}<tr><td colspan="4">No active entries.</td></tr>{{end}}</tbody>
+        <thead><tr><th scope="col">Value</th><th scope="col">Reason</th><th scope="col">Type</th><th scope="col">Expires · UTC</th>{{if .Identity.Admin}}<th scope="col">Action</th>{{end}}</tr></thead>
+        <tbody>{{range .Policies}}<tr><td>{{.Value}}</td><td>{{.Reason}}</td><td>{{if .Manual}}Manual{{else}}Correlated{{end}}</td><td>{{.Expiry}}</td>
+          {{if $.Identity.Admin}}<td>{{if .Manual}}<form method="post">
+            <input type="hidden" name="csrf" value="{{$.Identity.CSRF}}"><input type="hidden" name="value" value="{{.Value}}">
+            <button class="quiet" name="operation" value="remove" aria-label="{{if eq $.Page "decisions"}}Unban{{else}}Remove{{end}} {{.Value}}">{{if eq $.Page "decisions"}}Unban{{else}}Remove{{end}}</button>
+          </form>{{else}}<a href="/console/allowlists">Allowlists</a>{{end}}</td>{{end}}</tr>
+        {{else}}<tr><td colspan="{{if .Identity.Admin}}5{{else}}4{{end}}">No active entries.</td></tr>{{end}}</tbody>
       </table></div>
     {{else if eq .Page "blocklists"}}
       <p class="lede">Sources are opt-in. Refresh built-in feeds to import a new snapshot; enabling a feed lets agents consume its current active entries.</p>
@@ -159,11 +164,11 @@
 <p class="lede">Watchers connect to the control plane; bouncers connect to the Local API that reported them. Connections are based on the latest stored metrics, not a live network probe.</p>
 <figure class="surface graph">
   <div class="graph-scroll" tabindex="0" role="region" aria-label="Scrollable node graph">
-    <svg width="950" height="{{.Height}}" viewBox="0 0 950 {{.Height}}" role="img" aria-label="Topology with {{.Feeds}} feeds, {{.Watchers}} watchers and {{.Bouncers}} reported bouncers">
+    <svg width="1060" height="{{.Height}}" viewBox="0 0 1060 {{.Height}}" role="img" aria-label="Topology with {{.Feeds}} feeds, {{.Watchers}} watchers and {{.Bouncers}} reported bouncers">
       <text class="graph-column" x="20" y="24">Feed sources</text><text class="graph-column" x="260" y="24">Coordination</text><text class="graph-column" x="500" y="24">Watchers</text><text class="graph-column" x="740" y="24">Reported bouncers</text>
       {{range .Edges}}<path class="graph-edge" d="{{.}}"></path>{{end}}
       {{range .Nodes}}<g class="graph-node {{.Status}}" transform="translate({{.X}} {{.Y}})">
-        <title>{{.Name}} · {{.Detail}}</title><rect width="190" height="46" rx="7"></rect><circle cx="12" cy="15" r="3.5"></circle>
+        <title>{{.Name}} · {{.Detail}}</title><rect width="{{if .Wide}}300{{else}}190{{end}}" height="46" rx="7"></rect><circle cx="12" cy="15" r="3.5"></circle>
         <text x="21" y="19">{{.Label}}</text><text class="graph-detail" x="12" y="36">{{.Detail}}</text>
       </g>{{end}}
     </svg>
@@ -216,13 +221,36 @@
 {{define "settings"}}
 {{if .Token}}<p class="notice">Copy this token now. It will not appear again. <code>{{.Token}}</code></p>{{end}}
 <section class="surface"><h2>Users</h2><p>Viewers can inspect data; administrators can change policy and accounts.</p>
-<ul class="ranks">{{range .Users}}<li><strong>{{.Name}}</strong><span>{{.Detail}}</span></li>{{end}}</ul>
+<div class="user-list">{{range .Users}}
+<details class="user-row">
+  <summary><strong>{{.Name}}</strong> <span class="tag">{{.Role}}</span> <span>{{if .Disabled}}Disabled{{else}}Active{{end}}</span></summary>
+  {{if .LastAdmin}}<p>The last active administrator cannot be demoted, disabled, or deleted.</p>{{end}}
+  <div class="inline">
+    {{if not .LastAdmin}}<form class="inline" method="post">
+      <input type="hidden" name="csrf" value="{{$.Identity.CSRF}}"><input type="hidden" name="username" value="{{.Name}}">
+      <label>Role for {{.Name}} <select name="role"><option {{if eq .Role "viewer"}}selected{{end}}>viewer</option><option {{if eq .Role "admin"}}selected{{end}}>admin</option></select></label>
+      <button name="operation" value="user.role">Change role</button>
+      {{if .Disabled}}<button class="quiet" name="operation" value="user.enable">Enable</button>{{else}}<button class="quiet" name="operation" value="user.disable">Disable</button>{{end}}
+    </form>{{end}}
+    <form class="inline" method="post">
+      <input type="hidden" name="csrf" value="{{$.Identity.CSRF}}"><input type="hidden" name="username" value="{{.Name}}">
+      <label>New password for {{.Name}} <input required type="password" name="password" autocomplete="new-password" minlength="16"></label>
+      <button class="quiet" name="operation" value="user.password">Reset password</button>
+    </form>
+  </div>
+  {{if not .LastAdmin}}<details class="delete-user"><summary>Delete account</summary>
+    <form method="post"><input type="hidden" name="csrf" value="{{$.Identity.CSRF}}"><input type="hidden" name="username" value="{{.Name}}">
+      <p>This permanently removes the account and revokes its sessions and tokens.</p>
+      <button class="quiet" name="operation" value="user.delete">Delete {{.Name}}</button>
+    </form>
+  </details>{{end}}
+</details>{{end}}</div>
+<h3>Create user</h3>
 <form class="filters" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
 <label>Username <input required name="username" autocomplete="off" maxlength="32"></label>
 <label>Role <select name="role"><option>viewer</option><option>admin</option></select></label>
 <label>Password <input required type="password" name="password" autocomplete="new-password" minlength="16"></label>
-<button name="operation" value="user.create">Create user</button>
-<button class="quiet" name="operation" value="user.password">Reset password</button></form></section>
+<button name="operation" value="user.create">Create user</button></form></section>
 <section class="surface section-gap"><h2>Automation tokens</h2><p>Read-only status API · expires after 30 days</p>
 <form class="filters" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
 <label>Token label <input required name="label" maxlength="64"></label>
@@ -231,4 +259,38 @@
 <input type="hidden" name="id" value="{{.Name}}"><button class="quiet" name="operation" value="token.revoke">Revoke</button></form></li>{{else}}<li>No active tokens.</li>{{end}}</ul></section>
 <section class="surface section-gap"><h2>Audit log</h2><p>Recent console administration · UTC</p>
 <ul class="ranks">{{range .Audit}}<li><span>{{.Name}} · {{.Detail}}</span><span>{{.Date}}</span></li>{{end}}</ul></section>
+{{end}}
+
+{{define "add-agent"}}
+<details class="surface onboarding" {{if or .AgentCredentials .Message}}open{{end}}>
+  <summary>Add agent</summary>
+  {{if .AgentLoopback}}<p>This server advertises a loopback URL. Set the public URL to your HTTPS address before connecting an agent on another host.</p>{{end}}
+  {{if .AgentCredentials}}
+  <label>online_api_credentials.yaml
+    <textarea rows="4" readonly spellcheck="false" autocomplete="off">{{.AgentCredentials}}</textarea>
+  </label>
+  <h3>Connect an existing CrowdSec install</h3>
+  <ol>
+    <li>On the agent host, open the credentials file, then replace its contents with the YAML above:
+      <pre><code>sudoedit /etc/crowdsec/online_api_credentials.yaml</code></pre>
+      If you customized <code>api.server.online_client.credentials_path</code>, use that path instead.</li>
+    {{if .AgentCA}}<li><a href="/console/fleet/ca.crt" download>Download the private TLS CA</a>, verify it with your server administrator, then install it on the agent host. For Debian or Ubuntu, run these commands from the download directory:
+      <pre><code>sudo install -m 0644 crowdsec-cloud-ca.crt /usr/local/share/ca-certificates/
+sudo update-ca-certificates</code></pre>
+      For a containerized agent, install it in the container’s trust store instead.</li>
+    {{else}}<li>If your HTTPS proxy uses a private CA, install the proxy CA in the agent host or container trust store first.</li>{{end}}
+    <li>For a systemd install, restrict access to the credentials and restart the engine:
+      <pre><code>sudo chmod 600 /etc/crowdsec/online_api_credentials.yaml
+sudo systemctl restart crowdsec</code></pre>
+      Adjust the file path or restart the CrowdSec container if applicable. Bouncers keep using the engine’s Local API.</li>
+  </ol>
+  {{else if .AgentConfigured}}
+  <p>Generate private CAPI credentials for an existing CrowdSec Security Engine.</p>
+  <form class="filters" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+    <label>Agent name <input name="machine" required maxlength="128" placeholder="edge-01" autocomplete="off"></label>
+    <button type="submit">Create agent</button>
+  </form>
+  {{if .AgentCA}}<a href="/console/fleet/ca.crt" download>Download the private TLS CA</a>{{end}}
+  {{else}}<p>Configure the server’s public URL to enable agent onboarding.</p>{{end}}
+</details>
 {{end}}

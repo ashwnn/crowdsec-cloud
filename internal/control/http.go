@@ -19,6 +19,7 @@ type Config struct {
 	RegistrationToken string
 	ConsolePassword   string
 	ConsoleEnabled    bool
+	ConsoleTLSCA      []byte
 }
 
 type api struct {
