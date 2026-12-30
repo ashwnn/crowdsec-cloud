@@ -157,6 +157,14 @@ them.
 
 ## Console accounts and automation
 
+Docker Compose builds and embeds the console automatically. For a native
+build, use Node 24 and build the frontend before compiling Go:
+
+```sh
+(cd web && corepack pnpm install --frozen-lockfile && corepack pnpm build)
+go build ./cmd/crowdsec-cloud
+```
+
 Admin accounts manage users and tokens in **Settings**. Viewer accounts can
 read the operational views but cannot change settings. Password changes
 invalidate that user's sessions and automation tokens. Tokens are displayed

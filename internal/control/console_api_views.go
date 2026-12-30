@@ -2,43 +2,69 @@ package control
 
 import (
 	"errors"
+	"net"
 	"net/http"
 	"strings"
+	"time"
 )
 
 func (a *api) consoleAPIPage(page string) func(http.ResponseWriter, *http.Request, consoleIdentity) {
-	return func(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
-		view := page
+	return func(w http.ResponseWriter, r *http.Request, _ consoleIdentity) {
+		ctx, now := r.Context(), time.Now()
+		data := make(map[string]any)
+		var err error
 		switch page {
 		case "overview":
-			view = ""
+			a.consoleAPIOverview(w, r)
+			return
+		case "alerts":
+			a.consoleAPIAlerts(w, r)
+			return
+		case "fleet":
+			watchers, loadErr := a.store.consoleWatchers(ctx, now, 100)
+			err = loadErr
+			if err == nil {
+				err = a.store.watcherTrends(ctx, watchers, now)
+			}
+			loopback := false
+			if a.config.PublicURL != nil {
+				host := a.config.PublicURL.Hostname()
+				loopback = host == "localhost" || net.ParseIP(host).IsLoopback()
+			}
+			data["watchers"], data["agentConfigured"] = watchers, a.config.PublicURL != nil
+			data["agentCA"], data["agentLoopback"] = len(a.config.ConsoleTLSCA) != 0, loopback
+		case "decisions", "allowlists":
+			data["policies"], err = a.store.consolePolicies(ctx, page, now)
 		case "feeds":
-			view = "blocklists"
+			data["feeds"], err = a.store.consoleFeeds(ctx, now)
+			if err == nil {
+				data["entries"], err = a.store.consoleFeedEntries(ctx, r.URL.Query(), now)
+			}
+		case "topology":
+			data["topology"], err = a.store.consoleTopology(ctx, now)
 		}
-		d, err := a.store.loadConsolePage(r, identity, view)
 		if err != nil {
 			failure(w, err)
 			return
 		}
-		data := make(map[string]any)
-		switch page {
-		case "overview":
-			data["stats"], data["watchers"], data["alerts"] = d.Stats, d.Watchers, d.Alerts
-		case "fleet":
-			a.consoleFleetConfig(&d)
-			data["watchers"], data["agentConfigured"] = d.Watchers, d.AgentConfigured
-			data["agentCA"], data["agentLoopback"] = d.AgentCA, d.AgentLoopback
-		case "alerts":
-			data["alerts"] = d.Alerts
-		case "decisions", "allowlists":
-			data["policies"] = d.Policies
-		case "feeds":
-			data["feeds"], data["entries"] = d.Feeds, d.FeedEntries
-		case "topology":
-			data["topology"] = d.Topology
-		}
 		reply(w, http.StatusOK, data)
 	}
+}
+
+func (a *api) consoleAPIAlerts(w http.ResponseWriter, r *http.Request) {
+	now := time.Now()
+	tr, ok := consoleTimeRange(r, now)
+	if !ok {
+		replyError(w, http.StatusBadRequest, "invalid time range")
+		return
+	}
+	q := r.URL.Query()
+	alerts, err := a.store.consoleAlertsInRange(r.Context(), now, q.Get("scenario"), q.Get("watcher"), q.Get("source"), tr.Start, tr.End, 50)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"alerts": alerts})
 }
 
 func (a *api) consoleAPIPolicy(page string) func(http.ResponseWriter, *http.Request, consoleIdentity) {

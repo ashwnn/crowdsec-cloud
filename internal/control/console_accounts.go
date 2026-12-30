@@ -166,58 +166,6 @@ type consoleUserRow struct {
 	Disabled, LastAdmin bool
 }
 
-func (a *api) consoleSettings(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
-	ctx := r.Context()
-	var token, message, notice string
-	if r.Method == http.MethodPost {
-		result, err := a.store.updateConsoleSettings(ctx, identity.Name, r.PostForm)
-		token = result.Token
-		switch r.PostForm.Get("operation") {
-		case "user.create":
-			notice = "user-created"
-		case "user.password":
-			notice = "password-changed"
-		case "user.role", "user.disable", "user.enable":
-			notice = "user-updated"
-		case "user.delete":
-			notice = "user-deleted"
-		case "token.revoke":
-			notice = "token-revoked"
-		}
-		if err != nil {
-			token, message = "", "No changes saved. Check the submitted values."
-			if errors.Is(err, errLastConsoleAdmin) {
-				message = errLastConsoleAdmin.Error()
-			}
-		} else if result.SignInRequired {
-			if r.PostForm.Get("operation") == "user.password" {
-				notice = "password-sign-in"
-			}
-			a.setConsoleCookie(w, "session", "", -1)
-			a.consoleRedirect(w, r, "/console/login", notice)
-			return
-		} else if token == "" {
-			a.consoleRedirect(w, r, "/console/settings", notice)
-			return
-		} else {
-			notice = "Automation token created."
-		}
-	} else {
-		notice = a.takeConsoleNotice(w, r)
-	}
-	settings, err := a.store.loadConsoleSettings(ctx)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	status := http.StatusOK
-	if message != "" {
-		status = http.StatusBadRequest
-	}
-	a.renderConsole(w, consoleData{Page: "settings", Title: "Settings", Identity: identity,
-		Token: token, Message: message, Notice: notice, Users: settings.Users, Tokens: settings.Tokens, Audit: settings.Audit}, status)
-}
-
 type consoleSettingsData struct {
 	Users         []consoleUserRow
 	Tokens, Audit []settingsRow

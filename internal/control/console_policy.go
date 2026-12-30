@@ -5,7 +5,6 @@ import (
 	"database/sql"
 	"encoding/json"
 	"errors"
-	"net/http"
 	"net/url"
 	"strconv"
 	"strings"
@@ -123,33 +122,6 @@ func (s *Store) consoleFeedEntries(ctx context.Context, query url.Values, now ti
 	}
 	page.Entries = entries
 	return page, err
-}
-
-func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
-	page := strings.TrimPrefix(r.URL.Path, "/console/")
-	var err error
-	notice := "feed-updated"
-	if page == "blocklists" {
-		err = a.store.updateConsoleFeed(r.Context(), identity.Name, r.PostForm)
-	} else {
-		if r.PostForm.Get("operation") == "remove" {
-			notice = "policy-removed"
-		} else {
-			notice = "policy-saved"
-		}
-		err = a.store.updateConsolePolicy(r.Context(), identity.Name, page, r.PostForm)
-	}
-	if err == nil {
-		a.consoleRedirect(w, r, r.URL.RequestURI(), notice)
-		return
-	}
-	data, err := a.store.loadConsole(r, identity)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	data.Message = "No changes saved. Check the values or try again."
-	a.renderConsole(w, data, http.StatusBadRequest)
 }
 
 func (s *Store) updateConsolePolicy(ctx context.Context, actor, page string, form url.Values) error {

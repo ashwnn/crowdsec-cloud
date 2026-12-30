@@ -1,0 +1,73 @@
+import { useEffect, useState } from 'react';
+import type { FormEvent } from 'react';
+import { Link, Navigate, Route, Routes } from 'react-router-dom';
+import { z } from 'zod';
+import { LockKeyhole } from 'lucide-react';
+import { RequestError, send, sessionSchema, useQuery, request } from './api';
+import { Shell, Brand } from './shell';
+import { Button, Data, Feedback, Field, Loading, PageHeading, useAction, fields } from './ui';
+import { emptySchema } from './schema';
+import { Alerts, Overview, TopologyPage } from './investigate';
+import { Fleet, Policies, Feeds } from './operations';
+import { Settings, Security } from './settings';
+
+const challengeSchema = z.object({ csrf: z.string() });
+
+export function App() {
+  const { query, refresh } = useQuery('session', sessionSchema);
+  if (query.state === 'pending') return <main className="boot"><Loading /></main>;
+  if (query.state === 'error') {
+    if (query.error instanceof RequestError && query.error.status === 401) return <Login onSignedIn={refresh} />;
+    return <main className="boot"><Data query={query} onRetry={refresh}>{() => null}</Data></main>;
+  }
+  const session = query.data;
+  const isAdmin = session.role === 'admin';
+  return <Shell session={session} onSignOut={async () => { await send('logout', session.csrf, {}, emptySchema); refresh(); }}>
+    <Routes>
+      <Route index element={<Overview />} />
+      <Route path="login" element={<Navigate to="/" replace />} />
+      <Route path="alerts" element={<Alerts />} />
+      <Route path="fleet" element={<Fleet session={session} />} />
+      <Route path="decisions" element={<Policies page="decisions" session={session} />} />
+      <Route path="allowlists" element={<Policies page="allowlists" session={session} />} />
+      <Route path="blocklists" element={<Feeds session={session} />} />
+      <Route path="topology" element={<TopologyPage />} />
+      <Route path="settings" element={isAdmin ? <Settings session={session} onSignedOut={refresh} /> : <Navigate to="/" replace />} />
+      <Route path="security" element={<Security session={session} onSignedOut={refresh} />} />
+      <Route path="*" element={<><PageHeading title="Page not found" hint="The requested workspace page does not exist." />
+        <Link className="button" to="/">Back to overview</Link></>} />
+    </Routes>
+  </Shell>;
+}
+
+function Login({ onSignedIn }: { onSignedIn: () => void }) {
+  const action = useAction();
+  const [showCode, setShowCode] = useState(false);
+  useEffect(() => { document.title = 'Sign in · CrowdSec Cloud'; }, []);
+  function submit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const values = fields(event);
+    void action.run(async () => {
+      const challenge = await request('login', challengeSchema);
+      await send('login', challenge.csrf, values, emptySchema);
+      onSignedIn();
+    }, 'Signed in.');
+  }
+  return <main className="login-layout">
+    <section className="login-intro"><Brand /><div className="login-illustration" aria-hidden="true">
+      <div /><div /><div /><div /><LockKeyhole size={30} />
+    </div><p className="eyebrow">Private control plane</p><h1>Security, on your terms.</h1>
+      <p>Monitor your engines, investigate alerts, and manage remediation from your own infrastructure.</p></section>
+    <section className="login-form"><div>
+      <p className="eyebrow">Workspace access</p><h2>Sign in</h2><p>Use your local account to open the console.</p>
+      <form className="form-stack" onSubmit={submit}>
+        <Field label="Username" name="username" autoComplete="username" maxLength={32} required />
+        <Field label="Password" name="password" type="password" autoComplete="current-password" required />
+        {showCode ? <Field label="Authenticator code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /> :
+          <button className="text-link" type="button" onClick={() => setShowCode(true)}>Use an authenticator code</button>}
+        {action.feedback && <Feedback {...action.feedback} />}
+        <Button className="primary" disabled={action.pending}>{action.pending ? 'Signing in…' : 'Sign in'}</Button>
+      </form>
+    </div></section>
+  </main>;
+}

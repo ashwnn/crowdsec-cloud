@@ -3,8 +3,6 @@ package control
 import (
 	"context"
 	"database/sql"
-	"net/http"
-	"strings"
 	"time"
 )
 
@@ -15,66 +13,18 @@ type rankRow struct {
 }
 type overviewStats struct {
 	Signals, Watchers, Blocks, Allows int
-	Volume                            volumeChart
 	Origins                           originChart
 	Scenarios, Countries, Networks    []rankRow
 	Map                               []countryShape
 }
 
-var consoleTitles = map[string]string{
-	"": "Overview", "fleet": "Fleet", "alerts": "Alerts", "decisions": "Decisions",
-	"blocklists": "Community blocklists", "allowlists": "Allowlists", "topology": "Topology",
-}
-
-func (s *Store) loadConsole(r *http.Request, identity consoleIdentity) (consoleData, error) {
-	return s.loadConsolePage(r, identity, strings.TrimPrefix(r.URL.Path, "/console/"))
-}
-
-func (s *Store) loadConsolePage(r *http.Request, identity consoleIdentity, page string) (consoleData, error) {
-	q := r.URL.Query()
-	d := consoleData{Page: page, Title: consoleTitles[page], Identity: identity,
-		Filter: q.Get("scenario"), Watcher: q.Get("watcher"), Source: q.Get("source")}
-	ctx, now := r.Context(), time.Now()
-	var err error
-	switch page {
-	case "":
-		d.Stats, err = s.overview(ctx, now)
-		if err == nil {
-			d.Watchers, err = s.consoleWatchers(ctx, now, 100)
-			if err == nil {
-				d.Alerts, err = s.consoleAlerts(ctx, now, "", "", "")
-				d.Alerts = d.Alerts[:min(len(d.Alerts), 6)]
-			}
-		}
-	case "fleet":
-		d.Watchers, err = s.consoleWatchers(ctx, now, 100)
-		if err == nil {
-			err = s.watcherTrends(ctx, d.Watchers, now)
-		}
-	case "alerts":
-		d.Alerts, err = s.consoleAlerts(ctx, now, d.Filter, d.Watcher, d.Source)
-	case "decisions", "allowlists":
-		d.Policies, err = s.consolePolicies(ctx, page, now)
-	case "blocklists":
-		d.Feeds, err = s.consoleFeeds(ctx, now)
-		if err == nil {
-			d.FeedEntries, err = s.consoleFeedEntries(ctx, q, now)
-		}
-	case "topology":
-		d.Topology, err = s.consoleTopology(ctx, now)
-	}
-	return d, err
-}
-
-func (s *Store) overview(ctx context.Context, now time.Time) (overviewStats, error) {
+func (s *Store) overviewWindow(ctx context.Context, now time.Time, start, end int64) (overviewStats, error) {
 	var stats overviewStats
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return stats, err
 	}
 	defer tx.Rollback()
-	end := now.Truncate(time.Hour).Add(time.Hour).Unix()
-	start := end - 24*3600
 	err = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM signals WHERE received_at >= ? AND received_at < ?),
 		(SELECT COUNT(*) FROM machines), (SELECT COUNT(*) FROM policy WHERE action = 'allow' AND expires_at > ?)`,
 		start, end, now.Unix()).Scan(&stats.Signals, &stats.Watchers, &stats.Allows)
@@ -115,6 +65,5 @@ func (s *Store) overview(ctx context.Context, now time.Time) (overviewStats, err
 	}
 	stats.Map = countryMap(stats.Countries)
 	stats.Countries = stats.Countries[:min(5, len(stats.Countries))]
-	stats.Volume, err = hourlyChart(ctx, tx, start, end, stats.Scenarios)
-	return stats, err
+	return stats, nil
 }

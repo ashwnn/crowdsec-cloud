@@ -14,7 +14,6 @@ import (
 	"encoding/binary"
 	"errors"
 	"fmt"
-	"net/http"
 	"net/url"
 	"time"
 
@@ -22,42 +21,6 @@ import (
 )
 
 var totpEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
-
-func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
-	ctx := r.Context()
-	data := consoleData{Page: "security", Title: "Account security", Identity: identity}
-	enabled, err := a.store.consoleTOTPEnabled(ctx, identity.Name)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	data.TOTPEnabled = enabled
-	if r.Method == http.MethodGet {
-		data.Notice = a.takeConsoleNotice(w, r)
-		a.renderConsole(w, data, http.StatusOK)
-		return
-	}
-	operation := r.PostForm.Get("operation")
-	if operation == "start" && !data.TOTPEnabled {
-		data.TOTPSeed = newConsoleTOTPSeed()
-		data.Notice = "Setup key created. Enter the code from your authenticator to finish."
-		a.renderConsole(w, data, http.StatusOK)
-		return
-	}
-	err = a.changeConsoleTOTP(ctx, identity.Name, enabled, r.PostForm)
-	if err != nil {
-		if raw := r.PostForm.Get("seed"); operation == "enable" && !data.TOTPEnabled {
-			if seed, decodeErr := totpEncoding.DecodeString(raw); decodeErr == nil && len(seed) == 20 {
-				data.TOTPSeed = raw
-			}
-		}
-		data.Message = "No changes saved. Check your password and authenticator code."
-		a.renderConsole(w, data, http.StatusBadRequest)
-		return
-	}
-	a.setConsoleCookie(w, "session", "", -1)
-	a.consoleRedirect(w, r, "/console/login", "security-updated")
-}
 
 func (s *Store) consoleTOTPEnabled(ctx context.Context, name string) (bool, error) {
 	var enabled bool

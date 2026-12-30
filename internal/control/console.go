@@ -1,25 +1,10 @@
 package control
 
 import (
-	"bytes"
 	"context"
 	"database/sql"
-	_ "embed"
-	"html/template"
-	"net/http"
 	"time"
 )
-
-//go:embed console.html
-var consoleHTML string
-
-//go:embed console.css
-var consoleCSS string
-
-//go:embed console_theme.js
-var consoleTheme string
-
-var consolePage = template.Must(template.New("console").Parse(consoleHTML))
 
 type watcherStatus struct {
 	Name, Status, Reported string
@@ -30,61 +15,6 @@ type watcherStatus struct {
 type recentAlert struct {
 	Value, Scenario, Watcher, Reported string
 	Exit                               bool
-}
-
-type consoleData struct {
-	Watchers                                      []watcherStatus
-	Alerts                                        []recentAlert
-	Identity                                      consoleIdentity
-	Page, Title, Filter, Watcher, Source, Message string
-	Notice                                        string
-	Stats                                         overviewStats
-	Policies                                      []policyRow
-	Feeds                                         []feedRow
-	FeedEntries                                   feedEntryPage
-	Topology                                      topologyGraph
-	Token                                         string
-	TOTPSeed                                      string
-	TOTPEnabled                                   bool
-	AgentCredentials                              string
-	AgentCA, AgentLoopback, AgentConfigured       bool
-	Users                                         []consoleUserRow
-	Tokens, Audit                                 []settingsRow
-}
-
-func (a *api) console(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
-	data, err := a.store.loadConsole(r, identity)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	data.Notice = a.takeConsoleNotice(w, r)
-	if data.Page == "fleet" {
-		a.consoleFleetConfig(&data)
-	}
-	a.renderConsole(w, data, http.StatusOK)
-}
-
-func (a *api) renderConsole(w http.ResponseWriter, data consoleData, status int) {
-	var buf bytes.Buffer
-	if err := consolePage.Execute(&buf, data); err != nil {
-		failure(w, err)
-		return
-	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_, _ = buf.WriteTo(w)
-}
-
-func serveConsoleCSS(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/css; charset=utf-8")
-	_, _ = w.Write([]byte(consoleCSS))
-}
-
-func serveConsoleTheme(w http.ResponseWriter, _ *http.Request) {
-	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-	w.Header().Set("X-Content-Type-Options", "nosniff")
-	_, _ = w.Write([]byte(consoleTheme))
 }
 
 func (s *Store) consoleWatchers(ctx context.Context, now time.Time, limit int) ([]watcherStatus, error) {
@@ -112,18 +42,19 @@ func (s *Store) consoleWatchers(ctx context.Context, now time.Time, limit int) (
 	}, limit)
 }
 
-func (s *Store) consoleAlerts(ctx context.Context, now time.Time, scenario, watcher, source string) ([]recentAlert, error) {
+func (s *Store) consoleAlertsInRange(ctx context.Context, now time.Time, scenario, watcher, source string, start, end int64, limit int) ([]recentAlert, error) {
 	return consoleRows(ctx, s.db, `SELECT value, scenario, machine, received_at,
 		EXISTS(SELECT 1 FROM feed_entries WHERE feed = 'tor-exits' AND feed_entries.value = signals.value AND expires_at > ?)
 		AND NOT EXISTS(SELECT 1 FROM feed_preferences WHERE source = 'tor-exits' AND enabled = 0)
 		FROM signals WHERE (? = '' OR scenario = ?) AND (? = '' OR machine = ?) AND (? = '' OR value = ?)
-		ORDER BY received_at DESC, machine, id LIMIT 50`, func(row *sql.Rows) (recentAlert, error) {
+		AND received_at >= ? AND received_at < ?
+		ORDER BY received_at DESC, machine, id LIMIT ?`, func(row *sql.Rows) (recentAlert, error) {
 		var item recentAlert
 		var seen int64
 		err := row.Scan(&item.Value, &item.Scenario, &item.Watcher, &seen, &item.Exit)
 		item.Reported = consoleDate(seen)
 		return item, err
-	}, now.Unix(), scenario, scenario, watcher, watcher, source, source)
+	}, now.Unix(), scenario, scenario, watcher, watcher, source, source, start, end, limit)
 }
 
 type consoleQuerier interface {

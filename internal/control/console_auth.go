@@ -8,7 +8,6 @@ import (
 	"database/sql"
 	"encoding/base64"
 	"errors"
-	"html/template"
 	"net"
 	"net/http"
 	"strconv"
@@ -127,45 +126,16 @@ func (a *api) consoleCookie(r *http.Request, name string) string {
 
 func consoleHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
+	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; script-src 'self'; img-src 'self'; connect-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
 	w.Header().Set("Referrer-Policy", "same-origin")
 }
 
 func (a *api) consoleRoutes(mux *http.ServeMux) {
 	a.consoleAPIRoutes(mux)
-	mux.HandleFunc("GET /console/login", a.consoleSignIn)
-	mux.HandleFunc("POST /console/login", a.consoleSignIn)
-	mux.HandleFunc("POST /console/logout", a.consoleAccess(false, a.consoleSignOut))
-	mux.HandleFunc("GET /console/{$}", a.consoleAccess(false, a.console))
-	for _, page := range []string{"fleet", "alerts", "decisions", "blocklists", "allowlists", "topology"} {
-		mux.HandleFunc("GET /console/"+page, a.consoleAccess(false, a.console))
-	}
-	for _, page := range []string{"decisions", "allowlists", "blocklists"} {
-		mux.HandleFunc("POST /console/"+page, a.consoleAccess(true, a.consoleOperation))
-	}
-	mux.HandleFunc("GET /console/style.css", serveConsoleCSS)
-	mux.HandleFunc("GET /console/theme.js", serveConsoleTheme)
-	mux.HandleFunc("POST /console/fleet", a.consoleAccess(true, a.consoleAddAgent))
-	mux.HandleFunc("GET /console/fleet/ca.crt", a.consoleAccess(true, a.consoleAgentCA))
 	mux.HandleFunc("GET /api/v1/automation/status", a.automationStatus)
-	mux.HandleFunc("GET /console/settings", a.consoleAccess(true, a.consoleSettings))
-	mux.HandleFunc("POST /console/settings", a.consoleAccess(true, a.consoleSettings))
-	mux.HandleFunc("GET /console/security", a.consoleAccess(false, a.consoleSecurity))
-	mux.HandleFunc("POST /console/security", a.consoleAccess(false, a.consoleSecurity))
-}
-
-func (a *api) consoleForm(w http.ResponseWriter, r *http.Request, expected string) bool {
-	if !a.consoleOrigin(r) {
-		http.Error(w, "Invalid form origin", http.StatusForbidden)
-		return false
-	}
-	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	if err := r.ParseForm(); err != nil || !validConsoleCSRF(r.PostForm.Get("csrf"), expected) {
-		http.Error(w, "Invalid or expired form", http.StatusForbidden)
-		return false
-	}
-	return true
+	mux.HandleFunc("GET /console/fleet/ca.crt", a.consoleAPIAccess(true, a.consoleAgentCA))
+	a.consoleSPA(mux)
 }
 
 func (a *api) consoleOrigin(r *http.Request) bool {
@@ -175,46 +145,6 @@ func (a *api) consoleOrigin(r *http.Request) bool {
 
 func validConsoleCSRF(provided, expected string) bool {
 	return expected != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
-}
-
-var consoleLoginPage = template.Must(template.New("login").Parse(`<!doctype html>
-<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Sign in · CrowdSec Cloud</title><script src="/console/theme.js"></script><link rel="stylesheet" href="/console/style.css">
-<main class="login"><div class="wordmark"><span aria-hidden="true">◈</span> CrowdSec Cloud</div>
-<section class="surface"><h1>Sign in</h1><p>Access your private control plane.</p>
-{{if .Notice}}<p class="notice" role="status">{{.Notice}}</p>{{end}}
-{{if .Error}}<p role="alert">Unable to sign in. Check your credentials and try again.</p>{{end}}
-<form class="stack" method="post" action="/console/login"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Username <input required name="username" autocomplete="username" maxlength="32"></label>
-<label>Password <input required type="password" name="password" autocomplete="current-password"></label>
-<label>Authenticator code (if enabled) <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
-<button type="submit">Sign in</button></form></section>
-<label class="theme-control" hidden>Appearance <select data-theme-control><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label></main></html>`))
-
-func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
-	consoleHeaders(w)
-	if r.Method == http.MethodGet {
-		a.renderConsoleSignIn(w, http.StatusOK, a.takeConsoleNotice(w, r))
-		return
-	}
-	csrf := a.consoleCookie(r, "login")
-	if !a.consoleForm(w, r, csrf) {
-		return
-	}
-	if a.consoleLoginLimited(w, r) {
-		http.Error(w, "Too many sign-in attempts", http.StatusTooManyRequests)
-		return
-	}
-	err := a.startConsoleSession(w, r.Context(), r.PostForm.Get("username"), r.PostForm.Get("password"), r.PostForm.Get("code"))
-	if errors.Is(err, sql.ErrNoRows) {
-		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
-		return
-	}
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	a.consoleRedirect(w, r, "/console/", "signed-in")
 }
 
 func (a *api) consoleLoginLimited(w http.ResponseWriter, r *http.Request) bool {
@@ -252,18 +182,6 @@ func (a *api) startConsoleSession(w http.ResponseWriter, ctx context.Context, us
 	return nil
 }
 
-func (a *api) renderConsoleSignIn(w http.ResponseWriter, status int, notice string) {
-	token := randomConsoleToken()
-	a.setConsoleCookie(w, "login", token, 600)
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	w.WriteHeader(status)
-	_ = consoleLoginPage.Execute(w, struct {
-		CSRF   string
-		Error  bool
-		Notice string
-	}{token, status != http.StatusOK, notice})
-}
-
 func (s *Store) createSession(ctx context.Context, user, token string, hash []byte) error {
 	now := time.Now()
 	tx, err := s.db.BeginTx(ctx, nil)
@@ -283,29 +201,6 @@ func (s *Store) createSession(ctx context.Context, user, token string, hash []by
 	return tx.Commit()
 }
 
-func (a *api) consoleAccess(admin bool, next func(http.ResponseWriter, *http.Request, consoleIdentity)) http.HandlerFunc {
-	return func(w http.ResponseWriter, r *http.Request) {
-		consoleHeaders(w)
-		identity, err := a.consoleSession(r)
-		if errors.Is(err, sql.ErrNoRows) {
-			http.Redirect(w, r, "/console/login", http.StatusSeeOther)
-			return
-		}
-		if err != nil {
-			failure(w, err)
-			return
-		}
-		if admin && !identity.Admin() {
-			http.Error(w, "Administrator access required", http.StatusForbidden)
-			return
-		}
-		if r.Method == http.MethodPost && !a.consoleForm(w, r, identity.CSRF) {
-			return
-		}
-		next(w, r, identity)
-	}
-}
-
 func (a *api) consoleSession(r *http.Request) (consoleIdentity, error) {
 	token := a.consoleCookie(r, "session")
 	var identity consoleIdentity
@@ -317,14 +212,6 @@ func (a *api) consoleSession(r *http.Request) (consoleIdentity, error) {
 		consoleDigest(token), time.Now().Unix()).Scan(&identity.Name, &identity.Role)
 	identity.CSRF = consoleCSRF(token)
 	return identity, err
-}
-
-func (a *api) consoleSignOut(w http.ResponseWriter, r *http.Request, _ consoleIdentity) {
-	if err := a.endConsoleSession(w, r); err != nil {
-		failure(w, err)
-		return
-	}
-	a.consoleRedirect(w, r, "/console/login", "signed-out")
 }
 
 func (a *api) endConsoleSession(w http.ResponseWriter, r *http.Request) error {
