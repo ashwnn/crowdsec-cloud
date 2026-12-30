@@ -32,9 +32,10 @@ function Chart({ option, label, onClick, onZoom, height = 'chart-tall', themed }
     function update() {
       const colors = getComputedStyle(element ?? document.documentElement);
       const color = (token: string) => colors.getPropertyValue(token).trim();
-      chart.setOption({ animation: false, color: palette.map(color), textStyle: { color: color('--muted') },
+      const fontFamily = colors.fontFamily;
+      chart.setOption({ animation: false, color: palette.map(color), textStyle: { color: color('--muted'), fontFamily },
         ...option, ...themed?.(color), tooltip: { ...option.tooltip, renderMode: 'richText', backgroundColor: color('--surface'),
-          borderColor: color('--line'), textStyle: { color: color('--text') } } }, { notMerge: true });
+          borderColor: color('--line'), textStyle: { color: color('--text'), fontFamily } } }, { notMerge: true });
     }
     update();
     chart.on('click', (event: unknown) => {

@@ -36,6 +36,8 @@ func serveConsoleSPA(mux *http.ServeMux, assets fs.FS) bool {
 			http.NotFound(w, r)
 			return
 		}
+		headers := w.Header()
+		headers.Set("Content-Security-Policy", headers.Get("Content-Security-Policy")+"; font-src 'self'")
 		w.Header().Set("Content-Type", "text/html; charset=utf-8")
 		_, _ = w.Write(index)
 	})

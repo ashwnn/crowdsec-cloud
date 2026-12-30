@@ -1,4 +1,9 @@
 @import "tailwindcss";
+@import "@fontsource-variable/inter";
+
+@theme {
+  --font-sans: "Inter Variable", system-ui, sans-serif;
+}
 
 :root {
   color-scheme: light;
@@ -9,7 +14,6 @@
   --red: #a32f35; --red-bg: #fae9e8; --map-fill: #e5e5de; --chart: #3d68d3;
   --chart-2: #627fa7; --chart-3: #315088; --chart-4: #527f79; --chart-5: #686e90; --chart-6: #8b6948;
   --shadow: 0 12px 44px #0b172020, 0 1px 3px #0b172012;
-  --font-ui: "Aptos", "Segoe UI", system-ui, sans-serif;
 }
 
 :root[data-theme=dark] {
@@ -38,13 +42,14 @@
 
 @layer base {
   html { scrollbar-gutter: stable; }
-  body { margin: 0; font: 14px/1.5 var(--font-ui); background: var(--canvas); color: var(--text); }
+  body { margin: 0; font: 14px/1.5 var(--font-sans); background: var(--canvas); color: var(--text); }
   h1, h2, h3 { font-weight: 650; text-wrap: balance; }
   p { text-wrap: pretty; }
   button:not(:disabled) { cursor: pointer; }
   a, button, input, textarea, select, [tabindex] { outline-offset: 3px; }
   :focus-visible { outline: 2px solid var(--ring); }
-  code { font-family: ui-monospace, SFMono-Regular, Consolas, monospace; font-size: .88em; }
+  code, pre { font-family: var(--font-sans); }
+  code { font-size: .88em; }
   input, textarea, select { background: var(--surface); }
 }
 
@@ -100,11 +105,11 @@ button.mobile-nav { display: none; }
 .split.wide { grid-template-columns: minmax(0, 2.4fr) minmax(245px, 1fr); }
 .split.map-split { grid-template-columns: minmax(0, 1.65fr) minmax(245px, 1fr); }
 .signal-strip { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); border: 1px solid var(--line); background: var(--surface); border-radius: 10px; }
-.metric { padding: 13px 16px 14px; min-width: 0; }
+.metric { padding: 13px 16px 14px; min-width: 0; font-variant-numeric: tabular-nums; }
 .metric + .metric { border-left: 1px solid var(--line); }
 .metric > span { display: flex; justify-content: space-between; gap: 4px; align-items: center; color: var(--muted); font-size: 12px; }
 .metric > span span { color: var(--accent); }
-.metric strong { display: block; font-size: 28px; letter-spacing: -.04em; font-variant-numeric: tabular-nums; }
+.metric strong { display: block; font-size: 28px; letter-spacing: -.04em; }
 .metric small { color: var(--muted); }
 .chart-tall { height: 232px; }
 .chart-donut { height: 155px; }

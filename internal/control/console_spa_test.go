@@ -11,8 +11,9 @@ import (
 func TestServeConsoleSPA(t *testing.T) {
 	mux := http.NewServeMux()
 	if !serveConsoleSPA(mux, fstest.MapFS{
-		"index.html":    {Data: []byte("<main>Console</main>")},
-		"assets/app.js": {Data: []byte("export {};")},
+		"index.html":         {Data: []byte("<main>Console</main>")},
+		"assets/app.js":      {Data: []byte("export {};")},
+		"assets/inter.woff2": {Data: []byte("font fixture")},
 	}) {
 		t.Fatal("console SPA was not registered")
 	}
@@ -23,6 +24,7 @@ func TestServeConsoleSPA(t *testing.T) {
 		{"/console/", "<main>Console</main>", "no-store", 200},
 		{"/console/settings", "<main>Console</main>", "no-store", 200},
 		{"/console/assets/app.js", "export {};", "public, max-age=31536000, immutable", 200},
+		{"/console/assets/inter.woff2", "font fixture", "public, max-age=31536000, immutable", 200},
 		{"/console/assets/missing.js", "404 page not found", "", 404},
 	} {
 		w := httptest.NewRecorder()
@@ -36,6 +38,10 @@ func TestServeConsoleSPA(t *testing.T) {
 		csp := w.Header().Get("Content-Security-Policy")
 		if !strings.Contains(csp, "connect-src 'self'") || strings.Contains(csp, "unsafe-inline") {
 			t.Errorf("%s: unexpected content security policy %q", test.path, csp)
+		}
+		if strings.HasPrefix(w.Header().Get("Content-Type"), "text/html") &&
+			!strings.HasSuffix(csp, "; font-src 'self'") {
+			t.Errorf("%s: document must only allow same-origin fonts, got %q", test.path, csp)
 		}
 	}
 }
