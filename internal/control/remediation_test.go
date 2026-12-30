@@ -40,8 +40,17 @@ func TestRemediationAnalyticsAndNotificationRules(t *testing.T) {
 	}
 	w := consoleGet(h, "/api/console/remediation", admin)
 	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Origin":"CAPI","Unit":"packet","Dropped":160`) ||
-		!strings.Contains(w.Body.String(), `"Processed":2800`) || !strings.Contains(w.Body.String(), `"surging":true`) {
+		!strings.Contains(w.Body.String(), `"Processed":2800`) || !strings.Contains(w.Body.String(), `"surging":true`) ||
+		!strings.Contains(w.Body.String(), `"Label":"packet","Value":`) {
 		t.Fatalf("remediation: %d %s", w.Code, w.Body)
+	}
+	w = consoleGet(h, "/api/console/remediation?tag=not-assigned", admin)
+	if w.Code != 200 || strings.Contains(w.Body.String(), `"Label":"packet"`) {
+		t.Fatalf("tag filter: %d %s", w.Code, w.Body)
+	}
+	w = consoleGet(h, "/api/console/stack-health", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Name":"fw"`) || !strings.Contains(w.Body.String(), `"Engine":"edge"`) {
+		t.Fatalf("stack health: %d %s", w.Code, w.Body)
 	}
 	w = consolePost(h, "/api/console/notifications", admin, url.Values{"csrf": {consoleCSRF(admin.Value)},
 		"operation": {"add"}, "name": {"Network surge"}, "destination": {"ops"}, "minimum": {"50"}})

@@ -22,6 +22,8 @@ const Settings = lazy(() => import('./settings').then(m => ({ default: m.Setting
 const Security = lazy(() => import('./settings').then(m => ({ default: m.Security })));
 const EngineDetail = lazy(() => import('./engine').then(m => ({ default: m.EngineDetail })));
 const Remediation = lazy(() => import('./remediation').then(m => ({ default: m.Remediation })));
+const AttackSurges = lazy(() => import('./remediation').then(m => ({ default: m.AttackSurges })));
+const StackHealth = lazy(() => import('./remediation').then(m => ({ default: m.StackHealth })));
 const Destinations = lazy(() => import('./destinations').then(m => ({ default: m.Destinations })));
 
 const challengeSchema = z.object({ csrf: z.string(), passkeys: z.boolean() });
@@ -51,6 +53,8 @@ export function App() {
       <Route path="blocklists/destinations" element={isAdmin ? <Destinations session={session} /> : <Navigate to="/blocklists" replace />} />
       <Route path="topology" element={<TopologyPage />} />
       <Route path="remediation" element={<Remediation session={session} />} />
+      <Route path="attack-surges" element={<AttackSurges />} />
+      <Route path="stack-health" element={<StackHealth />} />
       <Route path="settings" element={isAdmin ? <Settings session={session} onSignedOut={refresh} /> : <Navigate to="/" replace />} />
       <Route path="security" element={<Security session={session} onSignedOut={refresh} />} />
       <Route path="*" element={<><PageHeading title="Page Not Found" hint="The requested workspace page does not exist." />

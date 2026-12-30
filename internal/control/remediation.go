@@ -110,14 +110,18 @@ func (a *api) remediationView(w http.ResponseWriter, r *http.Request, _ consoleI
 		replyError(w, http.StatusBadRequest, "invalid time range")
 		return
 	}
+	machine, tag := r.URL.Query().Get("machine"), r.URL.Query().Get("tag")
+	const scope = ` AND (?='' OR machine=?) AND (?='' OR EXISTS
+		(SELECT 1 FROM engine_tags WHERE engine_tags.machine=src.machine AND tag=?))`
+	args := []any{tr.Start, tr.End, machine, machine, tag, tag}
 	totals, err := consoleRows(ctx, a.store.db, `SELECT machine, bouncer, origin, unit, SUM(dropped), SUM(processed)
-		FROM remediation_windows WHERE stamp >= ? AND stamp < ?
+		FROM remediation_windows src WHERE stamp >= ? AND stamp < ?`+scope+`
 		GROUP BY machine, bouncer, origin, unit ORDER BY machine, bouncer, unit, origin LIMIT 1000`,
 		func(row *sql.Rows) (remediationTotal, error) {
 			var item remediationTotal
 			err := row.Scan(&item.Machine, &item.Bouncer, &item.Origin, &item.Unit, &item.Dropped, &item.Processed)
 			return item, err
-		}, tr.Start, tr.End)
+		}, args...)
 	if err != nil {
 		failure(w, err)
 		return
@@ -127,5 +131,41 @@ func (a *api) remediationView(w http.ResponseWriter, r *http.Request, _ consoleI
 		failure(w, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"totals": totals, "surge": surge, "surging": surge.triggered(50)})
+	type point struct {
+		Day   int64
+		Label string
+		Value float64
+	}
+	scan := func(row *sql.Rows) (point, error) {
+		var p point
+		err := row.Scan(&p.Day, &p.Label, &p.Value)
+		return p, err
+	}
+	daily, err := consoleRows(ctx, a.store.db, `SELECT stamp / 86400 * 86400, unit, SUM(dropped)
+		FROM remediation_windows src WHERE stamp >= ? AND stamp < ?`+scope+` GROUP BY 1,2 ORDER BY 1,2`, scan, args...)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	previousArgs := append([]any{max(0, tr.Start-(tr.End-tr.Start)), tr.Start}, args[2:]...)
+	previous, err := consoleRows(ctx, a.store.db, `SELECT 0, unit, SUM(dropped) FROM remediation_windows src
+		WHERE stamp >= ? AND stamp < ?`+scope+` GROUP BY 2`, scan, previousArgs...)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	intents, err := consoleRows(ctx, a.store.db, `SELECT received_at / 86400 * 86400,
+		CASE WHEN lower(scenario) LIKE '%ssh%' AND (lower(scenario) LIKE '%-bf%' OR lower(scenario) LIKE '%brute%') THEN 'SSH Bruteforce'
+		WHEN lower(scenario) LIKE '%fingerprint%' THEN 'Fingerprint Attempt'
+		WHEN lower(scenario) LIKE '%http%' AND (lower(scenario) LIKE '%dos%' OR lower(scenario) LIKE '%flood%') THEN 'HTTP DoS'
+		WHEN lower(scenario) LIKE '%http%' AND (lower(scenario) LIKE '%cve%' OR lower(scenario) LIKE '%exploit%' OR lower(scenario) LIKE '%sqli%' OR lower(scenario) LIKE '%traversal%') THEN 'HTTP Exploit'
+		WHEN lower(scenario) LIKE '%http%' AND (lower(scenario) LIKE '%scan%' OR lower(scenario) LIKE '%probe%') THEN 'HTTP Scan'
+		ELSE 'Other / Unclassified' END, COUNT(*) FROM signals src WHERE received_at >= ? AND received_at < ?`+scope+`
+		GROUP BY 1,2 ORDER BY 1,2`, scan, args...)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"totals": totals, "daily": daily, "previous": previous, "intents": intents,
+		"surge": surge, "surging": surge.triggered(50)})
 }

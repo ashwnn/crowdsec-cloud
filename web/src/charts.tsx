@@ -60,6 +60,21 @@ function Chart({ option, label, onClick, onZoom, height = 'chart-tall', themed }
 type Point = { timestamp: number; scenario: string; count: number };
 type Range = { start: number; end: number; step: number };
 
+export function DailyBars({ points, label }: { points: { Day: number; Label: string; Value: number }[]; label: string }) {
+  const day = 86400;
+  const first = Math.min(...points.map(p => p.Day));
+  const last = Math.max(...points.map(p => p.Day));
+  const days = Number.isFinite(first) ? Array.from({ length: Math.min(91, (last - first) / day + 1) }, (_, i) => first + i * day) : [];
+  const names = [...new Set(points.map(p => p.Label))];
+  const indexed = new Map(points.map(p => [p.Label + ':' + p.Day, p.Value]));
+  return <Chart label={label} option={{
+    grid: { top: 16, right: 16, left: 60, bottom: 34 },
+    tooltip: { trigger: 'axis', confine: true },
+    xAxis: { type: 'category', data: days.map(stamp => new Date(stamp * 1000).toISOString().slice(5, 10)) },
+    series: names.map(name => ({ name, type: 'bar', stack: 'daily', barMaxWidth: 34, data: days.map(stamp => indexed.get(name + ':' + stamp) ?? 0) })),
+  }} themed={color => ({ yAxis: { type: 'value', axisLabel: { color: color('--muted') }, splitLine: { lineStyle: { color: color('--line') } } } })} />;
+}
+
 export function AlertVolume({ points, range, onScenario, onRange }: {
   points: Point[]; range: Range; onScenario: (scenario: string) => void; onRange: (from: number, to: number) => void;
 }) {

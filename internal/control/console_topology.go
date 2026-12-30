@@ -24,8 +24,8 @@ type topologyGraph struct {
 }
 
 type topologyBouncer struct {
-	watcher, name, kind string
-	pull                int64
+	watcher, name, kind, version string
+	pull                         int64
 }
 
 func (s *Store) consoleTopology(ctx context.Context, now time.Time) (topologyGraph, error) {
@@ -113,14 +113,17 @@ func (s *Store) topologyBouncers(ctx context.Context) ([]topologyBouncer, error)
 	}
 	type key struct{ watcher, name string }
 	unique := make(map[key]topologyBouncer)
-	add := func(watcher, name, kind string, pull int64) {
+	add := func(watcher, name, kind, version string, pull int64) {
 		name = strings.TrimSpace(name)
 		if name == "" {
 			return
 		}
 		k := key{watcher, name}
 		if item, ok := unique[k]; !ok || pull >= item.pull {
-			unique[k] = topologyBouncer{watcher, name, kind, pull}
+			if version == "" {
+				version = item.version
+			}
+			unique[k] = topologyBouncer{watcher, name, kind, version, pull}
 		}
 	}
 	for _, row := range rows {
@@ -131,12 +134,13 @@ func (s *Store) topologyBouncers(ctx context.Context) ([]topologyBouncer, error)
 					CustomName string `json:"custom_name"`
 					Name       string `json:"name"`
 					LastPull   string `json:"last_pull"`
+					Version    string `json:"version"`
 				} `json:"bouncers"`
 			}
 			if json.Unmarshal([]byte(row.payload), &report) == nil {
 				for _, b := range report.Bouncers {
 					pull, _ := time.Parse(time.RFC3339, b.LastPull)
-					add(row.watcher, b.CustomName, b.Name, max(0, pull.Unix()))
+					add(row.watcher, b.CustomName, b.Name, b.Version, max(0, pull.Unix()))
 				}
 			}
 		case "usage":
@@ -145,11 +149,12 @@ func (s *Store) topologyBouncers(ctx context.Context) ([]topologyBouncer, error)
 					Name     string `json:"name"`
 					Type     string `json:"type"`
 					LastPull int64  `json:"last_pull"`
+					Version  string `json:"version"`
 				} `json:"remediation_components"`
 			}
 			if json.Unmarshal([]byte(row.payload), &report) == nil {
 				for _, b := range report.Components {
-					add(row.watcher, b.Name, b.Type, b.LastPull)
+					add(row.watcher, b.Name, b.Type, b.Version, b.LastPull)
 				}
 			}
 		}

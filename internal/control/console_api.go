@@ -22,6 +22,7 @@ func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/console/alerts/scenario", a.consoleAPIAccess(false, a.alertScenario))
 	mux.HandleFunc("GET /api/console/intelligence/ip/{ip}", a.consoleAPIAccess(false, a.ipIntelligence))
 	mux.HandleFunc("GET /api/console/remediation", a.consoleAPIAccess(false, a.remediationView))
+	mux.HandleFunc("GET /api/console/stack-health", a.consoleAPIAccess(false, a.stackHealth))
 	mux.HandleFunc("GET /api/console/notifications", a.consoleAPIAccess(true, a.notificationView))
 	mux.HandleFunc("POST /api/console/notifications", a.consoleAPIAccess(true, a.notificationChange))
 	mux.HandleFunc("GET /api/console/blocklist-destinations", a.consoleAPIAccess(true, a.destinationView))
