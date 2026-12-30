@@ -1,0 +1,148 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"io"
+	"net/http"
+	"slices"
+	"time"
+
+	"github.com/golang-jwt/jwt/v5"
+)
+
+const listAudience = "list"
+const blocklistTTL = "3h"
+
+type blockLink struct {
+	Name        string `json:"name"`
+	URL         string `json:"url"`
+	Scope       string `json:"scope"`
+	Remediation string `json:"remediation"`
+	Duration    string `json:"duration"`
+}
+
+type allowLink struct {
+	ID          string `json:"id"`
+	Name        string `json:"name"`
+	Description string `json:"description"`
+	URL         string `json:"url"`
+	CreatedAt   string `json:"created_at"`
+	UpdatedAt   string `json:"updated_at"`
+}
+
+type listLinks struct {
+	Blocklists []blockLink `json:"blocklists"`
+	Allowlists []allowLink `json:"allowlists"`
+}
+
+func (a *api) links(now time.Time, additional bool) (listLinks, error) {
+	links := listLinks{Blocklists: []blockLink{}, Allowlists: []allowLink{}}
+	if a.config.PublicURL == nil {
+		return links, nil
+	}
+	const created = "2026-01-01T00:00:00Z"
+	allowURL, err := a.listURL("allow", now)
+	if err != nil {
+		return links, err
+	}
+	links.Allowlists = append(links.Allowlists, allowLink{
+		ID: "ba0d5b2b-e867-46d8-8807-f74327dfa2fd", Name: "crowdsec-cloud", Description: "Private allowlist",
+		URL: allowURL, CreatedAt: created, UpdatedAt: now.Format(time.RFC3339),
+	})
+	if additional {
+		for _, scope := range []string{"ip", "range"} {
+			url, err := a.listURL(scope, now)
+			if err != nil {
+				return links, err
+			}
+			links.Blocklists = append(links.Blocklists, blockLink{
+				Name: "crowdsec-cloud-intel-" + scope, URL: url, Scope: scope, Remediation: "ban", Duration: blocklistTTL,
+			})
+		}
+	}
+	return links, nil
+}
+
+func (a *api) listURL(list string, now time.Time) (string, error) {
+	token, err := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+		Issuer: issuer, Subject: list, Audience: jwt.ClaimStrings{listAudience},
+		ExpiresAt: jwt.NewNumericDate(now.Add(15 * time.Minute)),
+	}).SignedString(a.key)
+	if err != nil {
+		return "", err
+	}
+	u := a.config.PublicURL.JoinPath("v3", "lists", list)
+	q := u.Query()
+	q.Set("key", token)
+	u.RawQuery = q.Encode()
+	return u.String(), nil
+}
+
+func (a *api) list(w http.ResponseWriter, r *http.Request) {
+	name := r.PathValue("list")
+	if name != "allow" && name != "ip" && name != "range" {
+		http.NotFound(w, r)
+		return
+	}
+	claims, err := a.parseToken(r.URL.Query().Get("key"), listAudience)
+	if err != nil || claims.Subject != name {
+		replyError(w, http.StatusUnauthorized, "invalid list key")
+		return
+	}
+	data, err := a.store.listEntries(r.Context(), name, time.Now().Unix())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	w.Header().Set("Cache-Control", "no-store")
+	w.Header().Set("Content-Type", "text/plain; charset=utf-8")
+	if name == "allow" {
+		w.Header().Set("Content-Type", "application/x-ndjson")
+	}
+	writeList(w, name, data)
+}
+
+func writeList(w io.Writer, name string, data map[string]int64) {
+	keys := make([]string, 0, len(data))
+	for value := range data {
+		keys = append(keys, value)
+	}
+	slices.Sort(keys)
+	enc := json.NewEncoder(w)
+	for _, value := range keys {
+		var err error
+		if name == "allow" {
+			err = enc.Encode(map[string]string{"value": value, "expiration": time.Unix(data[value], 0).UTC().Format(time.RFC3339)})
+		} else {
+			_, err = io.WriteString(w, value+"\n")
+		}
+		if err != nil {
+			return
+		}
+	}
+}
+
+func (s *Store) listEntries(ctx context.Context, name string, now int64) (map[string]int64, error) {
+	tx, err := s.db.BeginTx(ctx, nil)
+	if err != nil {
+		return nil, err
+	}
+	defer tx.Rollback()
+	allow, err := expiries(ctx, tx, "SELECT value, expires_at FROM policy WHERE action = 'allow' AND expires_at > ?", now)
+	if err != nil || name == "allow" {
+		return allow, err
+	}
+	values, err := expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM feed_entries
+		WHERE feed <> 'tor-exits' AND expires_at > ? GROUP BY value`, now)
+	if err != nil {
+		return nil, err
+	}
+	for value := range values {
+		if _, scope := address(value); scope != name {
+			delete(values, value)
+		}
+	}
+	dropAllowed(values, allow)
+	return values, nil
+}

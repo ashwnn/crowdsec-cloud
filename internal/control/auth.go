@@ -21,6 +21,7 @@ import (
 
 const issuer = "crowdsec-cloud"
 const tokenTTL = 12 * time.Hour
+const watcherAudience = "watcher"
 
 var machinePattern = regexp.MustCompile(`^[a-zA-Z0-9][a-zA-Z0-9_.@-]{0,127}$`)
 
@@ -122,7 +123,8 @@ func (a *api) issue(w http.ResponseWriter, machine string) {
 	now := time.Now().UTC().Truncate(time.Second)
 	exp := now.Add(tokenTTL)
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Issuer: issuer, Subject: machine, IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp),
+		Issuer: issuer, Subject: machine, Audience: jwt.ClaimStrings{watcherAudience},
+		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp),
 	})
 	token, err := tok.SignedString(a.key)
 	if err != nil {
@@ -134,17 +136,22 @@ func (a *api) issue(w http.ResponseWriter, machine string) {
 
 func (a *api) machine(next func(http.ResponseWriter, *http.Request, string)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		raw := bearer(r)
-		claims := new(jwt.RegisteredClaims)
-		_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) {
-			return a.key, nil
-		}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(issuer), jwt.WithExpirationRequired())
+		claims, err := a.parseToken(bearer(r), watcherAudience)
 		if err != nil || !machinePattern.MatchString(claims.Subject) {
 			replyError(w, http.StatusUnauthorized, "invalid access token")
 			return
 		}
 		next(w, r, claims.Subject)
 	}
+}
+
+func (a *api) parseToken(raw, audience string) (*jwt.RegisteredClaims, error) {
+	claims := new(jwt.RegisteredClaims)
+	_, err := jwt.ParseWithClaims(raw, claims, func(*jwt.Token) (any, error) {
+		return a.key, nil
+	}, jwt.WithValidMethods([]string{"HS256"}), jwt.WithIssuer(issuer),
+		jwt.WithAudience(audience), jwt.WithExpirationRequired())
+	return claims, err
 }
 
 func bearer(r *http.Request) string {

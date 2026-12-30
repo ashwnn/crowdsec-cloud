@@ -59,6 +59,41 @@ CREATE TABLE machines (
 CREATE TABLE signing_keys (
 	id INTEGER PRIMARY KEY CHECK (id = 1),
 	key BLOB NOT NULL CHECK (length(key) = 32)
+);`, `
+CREATE TABLE signals (
+	machine TEXT NOT NULL REFERENCES machines(id),
+	id TEXT NOT NULL,
+	value TEXT NOT NULL,
+	scenario TEXT NOT NULL,
+	received_at INTEGER NOT NULL,
+	PRIMARY KEY (machine, id)
+);
+CREATE INDEX signals_window ON signals(received_at, value);
+CREATE TABLE metrics (
+	machine TEXT NOT NULL REFERENCES machines(id),
+	kind TEXT NOT NULL,
+	payload TEXT NOT NULL,
+	received_at INTEGER NOT NULL,
+	PRIMARY KEY (machine, kind)
+);
+CREATE TABLE policy (
+	action TEXT NOT NULL CHECK (action IN ('allow', 'ban')),
+	value TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	reason TEXT NOT NULL,
+	PRIMARY KEY (action, value)
+);
+CREATE TABLE feed_entries (
+	feed TEXT NOT NULL,
+	value TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	PRIMARY KEY (feed, value)
+);
+CREATE TABLE delivery (
+	machine TEXT NOT NULL REFERENCES machines(id),
+	value TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	PRIMARY KEY (machine, value)
 );`}
 
 func migrate(ctx context.Context, db *sql.DB) error {

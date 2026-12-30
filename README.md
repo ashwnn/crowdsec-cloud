@@ -20,3 +20,20 @@ in the engine's trust store. Upstream `cscli capi register` targets the hosted A
 use the provisioning command above. HTTP registration is disabled unless
 `CROWDSEC_CLOUD_REGISTRATION_TOKEN` is set and supplied as a bearer token.
 The SQLite file contains sensitive state and must be backed up and protected.
+
+## Private CAPI v3
+
+| Endpoint | Purpose |
+| --- | --- |
+| `POST /v3/watchers`, `POST /v3/watchers/login` | Gated registration and machine authentication. |
+| `POST /v3/signals` | Accept gzip or JSON (6 MiB decoded, 200 signals); retain normalized source, scenario, reporting agent and receipt time. Ignore alert context and raw events. |
+| `POST /v3/metrics/`, `POST /v3/usage-metrics` | Keep the latest report of each kind per authenticated watcher. |
+| `GET /v3/decisions/stream` | Startup snapshot or per-machine delta, respecting community and additional pull toggles. |
+| `GET /v3/lists/{list}` | Read a linked blocklist or allowlist. The stream supplies a short-lived, list-specific key; redact query strings from proxy access logs. |
+
+Each agent needs its own machine ID. The stock polling API has no acknowledgement
+for delivered additions; restart the engine for a fresh snapshot after a lost
+response. Withdrawn bans are repeated until their original expiry. Linked feed
+entries may persist in the LAPI until their three-hour decision TTL because the
+engine does not immediately remove entries from an empty list.
+Console enrollment and PAPI are not implemented.

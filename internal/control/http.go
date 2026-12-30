@@ -40,6 +40,12 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux := http.NewServeMux()
 	mux.HandleFunc("POST /v3/watchers", a.register)
 	mux.HandleFunc("POST /v3/watchers/login", a.login)
+	mux.HandleFunc("POST /v3/signals", a.machine(a.signals))
+	mux.HandleFunc("POST /v3/metrics/{$}", a.machine(a.metrics("legacy")))
+	mux.HandleFunc("POST /v3/metrics", a.machine(a.metrics("legacy")))
+	mux.HandleFunc("POST /v3/usage-metrics", a.machine(a.metrics("usage")))
+	mux.HandleFunc("GET /v3/decisions/stream", a.machine(a.stream))
+	mux.HandleFunc("GET /v3/lists/{list}", a.list)
 	mux.HandleFunc("GET /healthz", a.health)
 	return mux, nil
 }
