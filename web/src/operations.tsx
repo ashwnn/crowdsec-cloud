@@ -99,6 +99,7 @@ export function Feeds({ session }: { session: Session }) {
   }
   return <>
     <PageHeading title="Blocklists" hint="Manage independent threat feeds and inspect the entries currently available." />
+    {admin && <Link className="button" to="/blocklists/destinations">Delivery destinations</Link>}
     {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Feed catalogue" hint="Sources are independently maintained and opt-in.">

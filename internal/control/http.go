@@ -52,6 +52,7 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /v3/usage-metrics", a.machine(a.metrics("usage")))
 	mux.HandleFunc("GET /v3/decisions/stream", a.machine(a.stream))
 	mux.HandleFunc("GET /v3/lists/{list}", a.list)
+	mux.HandleFunc("GET /blocklists/{id}", a.destinationDownload)
 	mux.HandleFunc("GET /healthz", a.health)
 	if cfg.ConsolePassword != "" {
 		if err := s.BootstrapConsole(ctx, cfg.ConsolePassword); err != nil {

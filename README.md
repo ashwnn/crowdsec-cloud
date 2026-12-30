@@ -196,6 +196,20 @@ Treat webhook URLs and SMTP passwords as secrets. Destination connections are
 restricted to public addresses, implicit TLS, and no redirects. Delivery is
 retried up to three attempts during the corresponding evaluation hour.
 
+Under **Blocklists → Delivery destinations**, create a destination and subscribe
+it to one or more feeds. Save the private URL when issued; rotation immediately
+invalidates the old link. Credentials expire after 90 days. URLs contain a
+secret: use HTTPS and configure proxy access logs to omit the query string
+for this endpoint. Clients that support headers can instead send the key as
+`Authorization: Bearer <key>`.
+
+Plain text, pfSense URL Table, and OPNsense URL Table (IPs) use one address or
+CIDR per line. MikroTik emits RouterOS address-list commands and nginx emits
+`deny` directives; retrieve and apply them using the device's own automation.
+Cloudflare emits the JSON items used by the Lists API; it does not upload
+them for you. Disabled and expired entries, Tor labels, and entries overlapping
+the private allowlist are omitted.
+
 Docker Compose builds and embeds the console automatically. For a native
 build, use Node 24 and build the frontend before compiling Go:
 

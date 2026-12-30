@@ -228,6 +228,19 @@ CREATE TABLE notification_attempts (
 	attempts INTEGER NOT NULL,
 	PRIMARY KEY(rule,bucket)
 );
+`, `
+CREATE TABLE blocklist_destinations (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	format TEXT NOT NULL,
+	key_hash BLOB NOT NULL,
+	expires_at INTEGER NOT NULL
+);
+CREATE TABLE destination_subscriptions (
+	destination TEXT NOT NULL REFERENCES blocklist_destinations(id) ON DELETE CASCADE,
+	feed TEXT NOT NULL,
+	PRIMARY KEY(destination,feed)
+);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

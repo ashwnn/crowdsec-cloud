@@ -12,6 +12,7 @@ import { Fleet, Policies, Feeds } from './operations';
 import { Settings, Security } from './settings';
 import { EngineDetail } from './engine';
 import { Remediation } from './remediation';
+import { Destinations } from './destinations';
 
 const challengeSchema = z.object({ csrf: z.string() });
 
@@ -35,6 +36,7 @@ export function App() {
       <Route path="decisions" element={<Policies page="decisions" session={session} />} />
       <Route path="allowlists" element={<Policies page="allowlists" session={session} />} />
       <Route path="blocklists" element={<Feeds session={session} />} />
+      <Route path="blocklists/destinations" element={isAdmin ? <Destinations session={session} /> : <Navigate to="/blocklists" replace />} />
       <Route path="topology" element={<TopologyPage />} />
       <Route path="remediation" element={<Remediation session={session} />} />
       <Route path="settings" element={isAdmin ? <Settings session={session} onSignedOut={refresh} /> : <Navigate to="/" replace />} />

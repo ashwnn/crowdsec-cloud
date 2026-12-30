@@ -19,6 +19,8 @@ func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/console/remediation", a.consoleAPIAccess(false, a.remediationView))
 	mux.HandleFunc("GET /api/console/notifications", a.consoleAPIAccess(true, a.notificationView))
 	mux.HandleFunc("POST /api/console/notifications", a.consoleAPIAccess(true, a.notificationChange))
+	mux.HandleFunc("GET /api/console/blocklist-destinations", a.consoleAPIAccess(true, a.destinationView))
+	mux.HandleFunc("POST /api/console/blocklist-destinations", a.consoleAPIAccess(true, a.destinationChange))
 	for _, page := range []string{"overview", "fleet", "decisions", "allowlists", "feeds", "topology"} {
 		mux.HandleFunc("GET /api/console/"+page, a.consoleAPIAccess(false, a.consoleAPIPage(page)))
 	}
