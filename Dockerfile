@@ -19,6 +19,7 @@ FROM debian:bookworm-slim
 RUN apt-get update && apt-get install -y --no-install-recommends ca-certificates && rm -rf /var/lib/apt/lists/* \
     && install -d -o 65532 -g 65532 -m 0700 /data
 COPY --from=build /crowdsec-cloud /usr/local/bin/crowdsec-cloud
+COPY LICENSE /usr/share/doc/crowdsec-cloud/LICENSE
 USER 65532:65532
 WORKDIR /data
 ENTRYPOINT ["crowdsec-cloud"]

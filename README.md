@@ -1,9 +1,20 @@
 # crowdsec-cloud
-Self-hosted, open-source control plane for CrowdSec: private CAPI, alert correlation, IP reputation, blocklists and fleet console.
+Self-hosted control plane for CrowdSec: private CAPI, alert correlation, IP reputation, blocklists and fleet console.
 
 This project does not replace the CrowdSec Security Engine, LAPI, or bouncers.
 An unmodified engine can use the private CAPI while bouncers keep using its LAPI.
 The deployment is a single trust domain; do not expose watcher registration to the public internet.
+
+## License and intended use
+
+I’m a big fan of CrowdSec. I built this for my own homelab so I could run a
+private control plane without paying for an enterprise plan. It isn’t meant
+to replace CrowdSec or its supported commercial offerings.
+
+This project is intended for personal, noncommercial use. It is licensed
+under [PolyForm Noncommercial 1.0.0](LICENSE); commercial use is not permitted.
+If you're deploying for a business, please purchase
+[CrowdSec](https://www.crowdsec.net/pricing) instead.
 
 ## Homelab quickstart
 
