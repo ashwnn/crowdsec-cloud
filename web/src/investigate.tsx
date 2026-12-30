@@ -1,12 +1,16 @@
-import { useState } from 'react';
+import { lazy, Suspense, useState } from 'react';
 import { Activity, ArrowRight, Database, Filter, GitFork, Network, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from './api';
-import { AlertVolume, DeliveryFlow, Origins, WorldMap } from './charts';
 import { alertIPSchema, alertsSchema, overviewSchema, topologySchema } from './schema';
 import type { Alert, Rank } from './schema';
-import { Button, Data, Empty, Field, PageHeading, Section, Table, count, fields } from './ui';
+import { Button, Data, Empty, Field, Loading, PageHeading, Section, Table, count, fields } from './ui';
 import { preserveRange, rangeLabel } from './time';
+
+const AlertVolume = lazy(() => import('./charts').then(m => ({ default: m.AlertVolume })));
+const DeliveryFlow = lazy(() => import('./charts').then(m => ({ default: m.DeliveryFlow })));
+const Origins = lazy(() => import('./charts').then(m => ({ default: m.Origins })));
+const WorldMap = lazy(() => import('./charts').then(m => ({ default: m.WorldMap })));
 
 export function Overview() {
   const [params, setParams] = useSearchParams();
@@ -31,18 +35,18 @@ export function Overview() {
       </div>
       <div className="split wide">
         <Section title="Alert activity" hint="Volume by scenario · drag the range track to zoom">
-          {series.length ? <AlertVolume points={series} range={range} onScenario={filter} onRange={(from, to) => {
+          {series.length ? <Suspense fallback={<Loading />}><AlertVolume points={series} range={range} onScenario={filter} onRange={(from, to) => {
             const next = new URLSearchParams(params);
             next.set('from', String(from)); next.set('to', String(to)); setParams(next, { replace: true });
-          }} /> : <Empty>No alerts in this time range.</Empty>}
+          }} /></Suspense> : <Empty>No alerts in this time range.</Empty>}
         </Section>
         <Section title="Decision origins" hint="Live snapshot · not a count of blocked requests">
-          <Origins parts={stats.Origins.Parts} />
+          <Suspense fallback={<Loading />}><Origins parts={stats.Origins.Parts} /></Suspense>
           <Link className="section-foot text-link" to={{ pathname: '/decisions', search: preserveRange(params).toString() }}>Review decisions <ArrowRight size={14} aria-hidden="true" /></Link>
         </Section>
       </div>
       <div className="split map-split">
-        <Section title="Source geography" hint="Country attribution from incoming reports"><WorldMap countries={stats.Map} /></Section>
+        <Section title="Source geography" hint="Country attribution from incoming reports"><Suspense fallback={<Loading />}><WorldMap countries={stats.Map} /></Suspense></Section>
         <Section title="Detection leaders" hint="Most active scenarios and networks">
           <Ranking items={stats.Scenarios} onSelect={filter} />
           <div className="section-divider" />
@@ -182,7 +186,7 @@ export function TopologyPage() {
             {node ? <><strong>{node.Name}</strong><span className="muted">{node.Detail}</span></> : <span className="muted">Select any node to see details.</span>}</div>
         </Section>
         <Section title="Distribution flow" hint="Connection counts · not traffic or blocks">
-          <DeliveryFlow feeds={topology.Feeds} watchers={topology.Watchers} bouncers={topology.Bouncers} />
+          <Suspense fallback={<Loading />}><DeliveryFlow feeds={topology.Feeds} watchers={topology.Watchers} bouncers={topology.Bouncers} /></Suspense>
         </Section>
       </>;
     }}</Data>

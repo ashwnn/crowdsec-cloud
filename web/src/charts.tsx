@@ -2,24 +2,25 @@ import { useEffect, useRef, useState } from 'react';
 import { init, use as registerCharts } from 'echarts/core';
 import type { EChartsCoreOption } from 'echarts/core';
 import { BarChart, PieChart, SankeyChart } from 'echarts/charts';
-import { AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent } from 'echarts/components';
+import { DataZoomComponent, GridComponent, TooltipComponent } from 'echarts/components';
 import type { TooltipComponentOption } from 'echarts/components';
 import { CanvasRenderer } from 'echarts/renderers';
 import { z } from 'zod';
 import type { Country } from './schema';
 import { count } from './ui';
 
-registerCharts([BarChart, PieChart, SankeyChart, AriaComponent, DataZoomComponent, GridComponent, LegendComponent, TooltipComponent, CanvasRenderer]);
+registerCharts([BarChart, PieChart, SankeyChart, DataZoomComponent, GridComponent, TooltipComponent, CanvasRenderer]);
 
 const chartEvent = z.object({ seriesName: z.string() });
 const zoomEvent = z.object({ start: z.number(), end: z.number() });
-const palette = ['#416ddd', '#79a7fb', '#315088', '#98b8d5', '#596c9c', '#b4c7e5'];
+const palette = ['--chart', '--chart-2', '--chart-3', '--chart-4', '--chart-5', '--chart-6'];
 const dates = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
 const axis = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' });
 type ChartOption = EChartsCoreOption & { tooltip?: TooltipComponentOption };
 
-export function Chart({ option, label, onClick, onZoom, height = 'chart-tall' }: {
+function Chart({ option, label, onClick, onZoom, height = 'chart-tall', themed }: {
   option: ChartOption; label: string; onClick?: (value: string) => void; onZoom?: (start: number, end: number) => void; height?: string;
+  themed?: (color: (token: string) => string) => ChartOption;
 }) {
   const container = useRef<HTMLDivElement>(null);
   const click = useRef(onClick), zoom = useRef(onZoom);
@@ -30,9 +31,10 @@ export function Chart({ option, label, onClick, onZoom, height = 'chart-tall' }:
     const chart = init(element, undefined, { renderer: 'canvas' });
     function update() {
       const colors = getComputedStyle(element ?? document.documentElement);
-      chart.setOption({ animation: false, color: palette, textStyle: { color: colors.getPropertyValue('--muted').trim() },
-        ...option, tooltip: { ...option.tooltip, renderMode: 'richText', backgroundColor: colors.getPropertyValue('--surface').trim(),
-          borderColor: colors.getPropertyValue('--line').trim(), textStyle: { color: colors.getPropertyValue('--text').trim() } } }, { notMerge: true });
+      const color = (token: string) => colors.getPropertyValue(token).trim();
+      chart.setOption({ animation: false, color: palette.map(color), textStyle: { color: color('--muted') },
+        ...option, ...themed?.(color), tooltip: { ...option.tooltip, renderMode: 'richText', backgroundColor: color('--surface'),
+          borderColor: color('--line'), textStyle: { color: color('--text') } } }, { notMerge: true });
     }
     update();
     chart.on('click', (event: unknown) => {
@@ -50,7 +52,7 @@ export function Chart({ option, label, onClick, onZoom, height = 'chart-tall' }:
     const media = matchMedia('(prefers-color-scheme: dark)');
     media.addEventListener('change', update);
     return () => { resize.disconnect(); theme.disconnect(); media.removeEventListener('change', update); chart.dispose(); };
-  }, [option]);
+  }, [option, themed]);
   return <div className={height} ref={container} role="img" aria-label={label} />;
 }
 
@@ -68,7 +70,7 @@ export function AlertVolume({ points, range, onScenario, onRange }: {
     series.set(timestamp, hits);
     counts.set(scenario, series);
   }
-  const option: ChartOption = {
+  const option = {
     grid: { top: 15, right: 14, left: 44, bottom: 60 },
     tooltip: { trigger: 'axis', renderMode: 'richText', confine: true },
     xAxis: { type: 'category', data: timestamps.map(stamp => dates.format(stamp * 1000)),
@@ -76,19 +78,26 @@ export function AlertVolume({ points, range, onScenario, onRange }: {
         const time = timestamps[index];
         return time ? (range.step >= 86400 ? dates.format(time * 1000).split(',')[0] : axis.format(time * 1000)) : '';
       } } },
-    yAxis: { type: 'value', minInterval: 1, splitLine: { lineStyle: { color: '#8d96a52b' } } },
     dataZoom: [{ type: 'slider', bottom: 10, height: 18, showDetail: false, brushSelect: true }],
     series: Array.from(counts, ([name, data]) => ({ name, type: 'bar', stack: 'alerts', barMaxWidth: 20,
       data: timestamps.map(stamp => data.get(stamp) ?? 0) })),
-  };
+  } satisfies ChartOption;
   return <><Chart option={option} label="Alerts over time, stacked by scenario. Use the range selector to zoom."
+    themed={color => ({
+      xAxis: { ...option.xAxis, axisLine: { lineStyle: { color: color('--line') } }, axisLabel: { ...option.xAxis.axisLabel, color: color('--muted') } },
+      yAxis: { type: 'value', minInterval: 1, axisLabel: { color: color('--muted') }, splitLine: { lineStyle: { color: color('--line') } } },
+      dataZoom: [{ ...option.dataZoom[0], backgroundColor: color('--soft'), borderColor: color('--line'),
+        fillerColor: color('--accent-soft'), handleStyle: { color: color('--chart'), borderColor: color('--chart') },
+        moveHandleStyle: { color: color('--chart') }, dataBackground: { lineStyle: { color: color('--chart') }, areaStyle: { color: color('--accent-soft') } },
+        selectedDataBackground: { lineStyle: { color: color('--chart') }, areaStyle: { color: color('--accent-soft') } } }],
+    })}
     onClick={onScenario} onZoom={(start, end) => {
       const from = timestamps[Math.floor(start * (total - 1) / 100)];
       const to = timestamps[Math.floor(end * (total - 1) / 100)];
       if (from !== undefined && to !== undefined) onRange(from, Math.min(to + range.step, range.end));
     }} />
     <div className="chart-legend">{Array.from(counts.keys(), (name, index) =>
-      <button key={name} type="button" onClick={() => onScenario(name)}><span style={{ backgroundColor: palette[index % palette.length] }} />{name}</button>)}</div></>;
+      <button key={name} type="button" onClick={() => onScenario(name)}><span className={`series-${index % palette.length}`} />{name}</button>)}</div></>;
 }
 
 export function Origins({ parts }: { parts: { Name: string; Count: number }[] }) {
@@ -97,7 +106,7 @@ export function Origins({ parts }: { parts: { Name: string; Count: number }[] })
     series: [{ type: 'pie', radius: ['53%', '78%'], label: { show: false },
       data: parts.map(({ Name, Count }) => ({ name: Name, value: Count })) }],
   }} /><dl className="origin-legend">{parts.map(({ Name, Count }, index) =>
-    <div key={Name}><dt><span style={{ backgroundColor: palette[index] }} />{Name}</dt><dd>{count.format(Count)}</dd></div>)}</dl></div>;
+    <div key={Name}><dt><span className={`series-${index % palette.length}`} />{Name}</dt><dd>{count.format(Count)}</dd></div>)}</dl></div>;
 }
 
 export function DeliveryFlow({ feeds, watchers, bouncers }: { feeds: number; watchers: number; bouncers: number }) {
@@ -109,11 +118,12 @@ export function DeliveryFlow({ feeds, watchers, bouncers }: { feeds: number; wat
   if (links.length === 0) return <p className="empty">No delivery paths have been reported yet.</p>;
   return <Chart height="chart-flow" label="Configured feeds and engines through the private decision stream to reported bouncers" option={{
     tooltip: { trigger: 'item', renderMode: 'richText', confine: true },
+  }} themed={color => ({
     series: [{ type: 'sankey', draggable: false, nodeWidth: 11, nodeGap: 14, bottom: 18, top: 18, left: '7%', right: '23%',
-      label: { color: '#73839a' }, emphasis: { focus: 'adjacency' },
+      label: { color: color('--muted') }, emphasis: { focus: 'adjacency' },
       lineStyle: { color: 'gradient', opacity: 0.38, curveness: 0.5 },
       data: Array.from(new Set(links.flatMap(({ source, target }) => [source, target])), name => ({ name })), links }],
-  }} />;
+  })} />;
 }
 
 export function WorldMap({ countries }: { countries: Country[] }) {

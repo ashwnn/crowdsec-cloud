@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { lazy, Suspense, useEffect, useState } from 'react';
 import type { FormEvent } from 'react';
 import { Link, Navigate, Route, Routes } from 'react-router-dom';
 import { z } from 'zod';
@@ -7,12 +7,19 @@ import { RequestError, send, sessionSchema, useQuery, request } from './api';
 import { Shell, Brand } from './shell';
 import { Button, Data, Feedback, Field, Loading, PageHeading, useAction, fields } from './ui';
 import { emptySchema } from './schema';
-import { AlertIP, Alerts, Overview, TopologyPage } from './investigate';
-import { Fleet, Policies, Feeds } from './operations';
-import { Settings, Security } from './settings';
-import { EngineDetail } from './engine';
-import { Remediation } from './remediation';
-import { Destinations } from './destinations';
+
+const Overview = lazy(() => import('./investigate').then(m => ({ default: m.Overview })));
+const Alerts = lazy(() => import('./investigate').then(m => ({ default: m.Alerts })));
+const AlertIP = lazy(() => import('./investigate').then(m => ({ default: m.AlertIP })));
+const TopologyPage = lazy(() => import('./investigate').then(m => ({ default: m.TopologyPage })));
+const Fleet = lazy(() => import('./operations').then(m => ({ default: m.Fleet })));
+const Policies = lazy(() => import('./operations').then(m => ({ default: m.Policies })));
+const Feeds = lazy(() => import('./operations').then(m => ({ default: m.Feeds })));
+const Settings = lazy(() => import('./settings').then(m => ({ default: m.Settings })));
+const Security = lazy(() => import('./settings').then(m => ({ default: m.Security })));
+const EngineDetail = lazy(() => import('./engine').then(m => ({ default: m.EngineDetail })));
+const Remediation = lazy(() => import('./remediation').then(m => ({ default: m.Remediation })));
+const Destinations = lazy(() => import('./destinations').then(m => ({ default: m.Destinations })));
 
 const challengeSchema = z.object({ csrf: z.string() });
 
@@ -26,7 +33,7 @@ export function App() {
   const session = query.data;
   const isAdmin = session.role === 'admin';
   return <Shell session={session} onSignOut={async () => { await send('logout', session.csrf, {}, emptySchema); refresh(); }}>
-    <Routes>
+    <Suspense fallback={<Loading />}><Routes>
       <Route index element={<Overview />} />
       <Route path="login" element={<Navigate to="/" replace />} />
       <Route path="alerts" element={<Alerts />} />
@@ -43,7 +50,7 @@ export function App() {
       <Route path="security" element={<Security session={session} onSignedOut={refresh} />} />
       <Route path="*" element={<><PageHeading title="Page not found" hint="The requested workspace page does not exist." />
         <Link className="button" to="/">Back to overview</Link></>} />
-    </Routes>
+    </Routes></Suspense>
   </Shell>;
 }
 
