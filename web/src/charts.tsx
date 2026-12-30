@@ -8,6 +8,8 @@ import { CanvasRenderer } from 'echarts/renderers';
 import { z } from 'zod';
 import type { Country } from './schema';
 import { count } from './ui';
+import { intervals, quantity } from './traffic';
+import type { Traffic, Unit } from './traffic';
 
 registerCharts([BarChart, PieChart, SankeyChart, DataZoomComponent, GridComponent, TooltipComponent, CanvasRenderer]);
 
@@ -60,6 +62,31 @@ function Chart({ option, label, onClick, onZoom, height = 'chart-tall', themed }
 type Point = { timestamp: number; scenario: string; count: number };
 type Range = { start: number; end: number; step: number };
 
+const compact = new Intl.NumberFormat(undefined, { notation: 'compact', maximumFractionDigits: 1 });
+
+export function TrafficBars({ points, range, unit, label }: {
+  points: { timestamp: number; value: number }[]; range: Traffic['range']; unit: Unit; label: string;
+}) {
+  const buckets = intervals(range, points);
+  const daily = range.step === 86400;
+  const format = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', timeZone: 'UTC',
+    ...daily ? {} : { hour: '2-digit', minute: '2-digit', hourCycle: 'h23' } });
+  const missing = buckets.length - points.length;
+  return <><Chart label={`${label}, ${points.length} of ${buckets.length} intervals reported`} option={{
+    grid: { top: 20, right: 16, left: 12, bottom: 10, containLabel: true },
+    tooltip: { trigger: 'axis', confine: true, valueFormatter: value => typeof value === 'number' && Number.isFinite(value) ? quantity(value, unit) : 'Not reported' },
+    series: [{ name: label, type: 'bar', barMinHeight: 2, barMaxWidth: 36, itemStyle: { borderRadius: [3, 3, 0, 0] },
+      data: buckets.map(p => p.value) }],
+  }} themed={color => ({
+    xAxis: { type: 'category', data: buckets.map(p => format.format(p.timestamp * 1000)),
+      axisLabel: { color: color('--muted'), hideOverlap: true }, axisTick: { show: false }, axisLine: { lineStyle: { color: color('--line') } } },
+    yAxis: { type: 'value', minInterval: 1, axisLabel: { color: color('--muted'),
+      formatter: (n: number) => unit === 'byte' ? quantity(n, unit) : compact.format(n) }, splitLine: { lineStyle: { color: color('--line') } } },
+  })} />
+    <p className="chart-caption">{points.length} of {buckets.length} intervals reported{missing > 0 && ' · Gaps are not counted as zero'}</p>
+  </>;
+}
+
 export function DailyBars({ points, label }: { points: { Day: number; Label: string; Value: number }[]; label: string }) {
   const day = 86400;
   const first = Math.min(...points.map(p => p.Day));
@@ -67,12 +94,14 @@ export function DailyBars({ points, label }: { points: { Day: number; Label: str
   const days = Number.isFinite(first) ? Array.from({ length: Math.min(91, (last - first) / day + 1) }, (_, i) => first + i * day) : [];
   const names = [...new Set(points.map(p => p.Label))];
   const indexed = new Map(points.map(p => [p.Label + ':' + p.Day, p.Value]));
-  return <Chart label={label} option={{
+  return <><Chart label={label} option={{
     grid: { top: 16, right: 16, left: 60, bottom: 34 },
     tooltip: { trigger: 'axis', confine: true },
     xAxis: { type: 'category', data: days.map(stamp => new Date(stamp * 1000).toISOString().slice(5, 10)) },
     series: names.map(name => ({ name, type: 'bar', stack: 'daily', barMaxWidth: 34, data: days.map(stamp => indexed.get(name + ':' + stamp) ?? 0) })),
-  }} themed={color => ({ yAxis: { type: 'value', axisLabel: { color: color('--muted') }, splitLine: { lineStyle: { color: color('--line') } } } })} />;
+  }} themed={color => ({ yAxis: { type: 'value', minInterval: 1, axisLabel: { color: color('--muted') }, splitLine: { lineStyle: { color: color('--line') } } } })} />
+    <div className="chart-legend">{names.map((name, i) =>
+      <div key={name}><span className={`series-${i % palette.length}`} /> {name}</div>)}</div></>;
 }
 
 export function AlertVolume({ points, range, onScenario, onRange }: {
@@ -94,7 +123,7 @@ export function AlertVolume({ points, range, onScenario, onRange }: {
         const time = timestamps[index];
         return time ? (range.step >= 86400 ? dates.format(time * 1000).split(',')[0] : axis.format(time * 1000)) : '';
       } } },
-    dataZoom: [{ type: 'slider', bottom: 10, height: 18, showDetail: false, brushSelect: true }],
+    dataZoom: [{ type: 'slider', bottom: 10, height: 22, realtime: false, showDetail: true, brushSelect: true }],
     series: Array.from(counts, ([name, data]) => ({ name, type: 'bar', stack: 'alerts', barMaxWidth: 20,
       data: timestamps.map(stamp => data.get(stamp) ?? 0) })),
   } satisfies ChartOption;
@@ -108,8 +137,8 @@ export function AlertVolume({ points, range, onScenario, onRange }: {
         selectedDataBackground: { lineStyle: { color: color('--chart') }, areaStyle: { color: color('--accent-soft') } } }],
     })}
     onClick={onScenario} onZoom={(start, end) => {
-      const from = timestamps[Math.floor(start * (total - 1) / 100)];
-      const to = timestamps[Math.floor(end * (total - 1) / 100)];
+      const from = timestamps[Math.round(start * (total - 1) / 100)];
+      const to = timestamps[Math.round(end * (total - 1) / 100)];
       if (from !== undefined && to !== undefined) onRange(from, Math.min(to + range.step, range.end));
     }} />
     <div className="chart-legend">{Array.from(counts.keys(), (name, index) =>

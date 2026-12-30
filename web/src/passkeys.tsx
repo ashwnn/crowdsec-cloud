@@ -2,7 +2,8 @@ import { z } from 'zod';
 import { send, useQuery } from './api';
 import type { Session } from './api';
 import { emptySchema, rows } from './schema';
-import { Button, Data, Empty, Feedback, Field, Section, Table, fields, useAction } from './ui';
+import { Confirm } from './forms';
+import { Button, Data, Empty, Field, Section, Table, fields, useAction } from './ui';
 
 const optionsSchema = z.object({ publicKey: z.custom<PublicKeyCredentialCreationOptionsJSON & PublicKeyCredentialRequestOptionsJSON>(
   value => typeof value === 'object' && value !== null && 'challenge' in value,
@@ -31,13 +32,12 @@ export function PasskeyManagement({ session }: { session: Session }) {
   const { query, refresh } = useQuery('passkeys', keysSchema);
   const action = useAction();
   return <Section title="Passkeys" hint="Sign in with your passkey, or use it with your password instead of an authenticator code. Passwordless sign-in still requires an authenticator code if enabled.">
-    {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <>
       {data.keys.length ? <Table columns={['Name', 'Actions']}>{data.keys.map(key => <tr key={key.ID}><td>{key.Name}</td><td>
-        <Button className="danger" disabled={action.pending} onClick={() => void action.run(async () => {
+        <Confirm danger label="Delete" subject={key.Name} hint="You will no longer be able to sign in with this passkey." disabled={action.pending} onConfirm={() => void action.run(async () => {
           await send('passkeys/delete', session.csrf, { id: key.ID }, emptySchema);
           refresh();
-        }, 'Passkey deleted.')}>Delete</Button>
+        }, 'Passkey deleted.')} />
       </td></tr>)}</Table> : <Empty>No passkeys registered.</Empty>}
       {data.enabled && canUsePasskeys() ? <form className="form-stack section-foot" onSubmit={event => {
         event.preventDefault();

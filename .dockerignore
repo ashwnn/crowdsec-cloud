@@ -10,3 +10,9 @@
 !web/**
 web/node_modules/
 web/dist/
+**/.env
+**/.env.*
+**/*.pem
+**/*.key
+**/*.db*
+**/online_api_credentials.yaml

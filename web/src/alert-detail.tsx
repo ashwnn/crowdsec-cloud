@@ -1,20 +1,23 @@
 import { Link, useSearchParams } from 'react-router-dom';
 import { useQuery } from './api';
 import { alertDetailSchema, scenarioDetailSchema } from './schema';
-import { preserveRange, rangeLabel } from './time';
+import { rangeLabel } from './time';
+import { useAlertReturn } from './alert-navigation';
+import { CountryLabel } from './country';
 import { Data, Empty, PageHeading, Section, Table } from './ui';
 
 export function AlertDetail() {
+  const back = useAlertReturn();
   const [params] = useSearchParams();
   const { query, refresh } = useQuery('alerts/detail?' + params, alertDetailSchema);
   return <><PageHeading title="Alert Detail" hint="Evidence reported by the engine. Fields not sent by the engine are omitted."
-    action={<Link className="button" to={{ pathname: '/alerts', search: preserveRange(params).toString() }}>Back to alerts</Link>} />
+    action={<Link className="button" {...back}>Back to alerts</Link>} />
     <Data query={query} onRetry={refresh}>{data => {
       const e = data.evidence;
-      const metadata: [string, string | number | undefined][] = [
+      const metadata: [string, React.ReactNode][] = [
         ['Alert ID', data.id], ['Scenario', data.scenario], ['Scenario version', e.scenario_version], ['Scenario hash', e.scenario_hash],
         ['Scenario trust', e.scenario_trust], ['Kind', e.kind], ['Engine', data.machine], ['Latest engine version', data.version],
-        ['Source', data.value], ['Scope', e.Scope], ['IP', e.IP], ['Range', e.Range], ['Country', data.country],
+        ['Source', data.value], ['Scope', e.Scope], ['IP', e.IP], ['Range', e.Range], ['Country', data.country && <CountryLabel code={data.country} />],
         ['ASN', data.asn || undefined], ['AS name', e.ASName], ['Events', e.events_count], ['Capacity', e.capacity],
         ['Leakspeed', e.leakspeed], ['Simulated', e.simulated === undefined ? undefined : e.simulated ? 'Yes' : 'No'],
       ];
@@ -34,7 +37,7 @@ export function AlertDetail() {
           <Empty>No allowlisted context was reported.</Empty>}</Section>
         <Section title="Related Alerts" hint="Up to ten nearby signals for overlapping sources."><Table columns={['Source', 'Scenario', 'Engine', 'Received (UTC)']}>
           {data.related.filter(item => item.ID !== data.id || item.Watcher !== data.machine).slice(0, 10).map(item => <tr key={item.Watcher + ':' + item.ID}>
-            <td><Link className="text-link" to={{ search: new URLSearchParams({ machine: item.Watcher, id: item.ID ?? '' }).toString() }}>{item.Value}</Link></td>
+            <td><Link className="text-link" state={back.state} to={{ search: new URLSearchParams({ ...Object.fromEntries(params), machine: item.Watcher, id: item.ID ?? '' }).toString() }}>{item.Value}</Link></td>
             <td>{item.Scenario}</td><td>{item.Watcher}</td><td>{item.Reported}</td>
           </tr>)}</Table></Section>
       </>;
@@ -42,10 +45,12 @@ export function AlertDetail() {
 }
 
 export function ScenarioDetail() {
+  const back = useAlertReturn();
   const [params] = useSearchParams();
   const { query, refresh } = useQuery('alerts/scenario?' + params, scenarioDetailSchema);
   return <><PageHeading title={params.get('scenario') ?? 'Scenario Detail'} hint={rangeLabel(params)}
-    action={<Link className="button" to={{ pathname: '/alerts', search: params.toString() }}>View matching alerts</Link>} />
+    action={<div className="heading-actions"><Link className="button" {...back}>Back to alerts</Link>
+      <Link className="button" to={{ pathname: '/alerts', search: params.toString() }}>View matching alerts</Link></div>} />
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Hit Trend">{data.trend.length ? <Table columns={['Bucket (UTC)', 'Signals']}>{data.trend.map(bucket =>
         <tr key={bucket.timestamp}><td>{new Date(bucket.timestamp * 1000).toISOString()}</td><td>{bucket.count}</td></tr>)}</Table> :

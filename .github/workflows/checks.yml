@@ -1,0 +1,39 @@
+name: Checks
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@v5
+        with:
+          persist-credentials: false
+      - uses: actions/setup-node@v5
+        with:
+          node-version: 24
+          package-manager-cache: false
+      - uses: actions/setup-go@v6
+        with:
+          go-version-file: go.mod
+      - name: Check and build the console
+        working-directory: web
+        run: |
+          corepack pnpm install --frozen-lockfile
+          corepack pnpm typecheck
+          corepack pnpm lint
+          corepack pnpm test
+          corepack pnpm build
+      - name: Check the service and embedded console
+        run: |
+          go test ./...
+          go vet ./...
+          CGO_ENABLED=0 go build ./cmd/crowdsec-cloud
+          docker compose config --quiet

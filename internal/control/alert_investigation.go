@@ -109,6 +109,7 @@ const alertWhere = ` WHERE received_at >= ? AND received_at < ?
 type investigatedAlert struct {
 	recentAlert
 	ID      string
+	Country string              `json:"Country,omitempty"`
 	Context map[string][]string `json:"context,omitempty"`
 }
 
@@ -116,13 +117,14 @@ func (s *Store) investigateAlerts(ctx context.Context, now time.Time, f alertFil
 	return consoleRows(ctx, s.db, `SELECT value, scenario, machine, id, received_at,
 		EXISTS(SELECT 1 FROM feed_entries WHERE feed = 'tor-exits' AND value = signals.value AND expires_at > ?)
 		AND NOT EXISTS(SELECT 1 FROM feed_preferences WHERE source = 'tor-exits' AND enabled = 0),
-		COALESCE((SELECT fields FROM signal_context WHERE machine = signals.machine AND signal_id = signals.id), '{}')
+		COALESCE((SELECT fields FROM signal_context WHERE machine = signals.machine AND signal_id = signals.id), '{}'),
+		COALESCE((SELECT country FROM signal_source_metadata WHERE machine = signals.machine AND signal_id = signals.id), '')
 		FROM signals`+alertWhere+` ORDER BY `+f.order+`, machine, id LIMIT ? OFFSET ?`,
 		func(row *sql.Rows) (investigatedAlert, error) {
 			var item investigatedAlert
 			var raw string
 			var stamp int64
-			err := row.Scan(&item.Value, &item.Scenario, &item.Watcher, &item.ID, &stamp, &item.Exit, &raw)
+			err := row.Scan(&item.Value, &item.Scenario, &item.Watcher, &item.ID, &stamp, &item.Exit, &raw, &item.Country)
 			item.Reported = consoleDate(stamp)
 			if err == nil {
 				err = json.Unmarshal([]byte(raw), &item.Context)

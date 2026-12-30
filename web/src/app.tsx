@@ -5,7 +5,7 @@ import { z } from 'zod';
 import { LockKeyhole } from 'lucide-react';
 import { RequestError, send, sessionSchema, useQuery, request } from './api';
 import { Shell, Brand } from './shell';
-import { Button, Data, Feedback, Field, Loading, PageHeading, useAction, fields } from './ui';
+import { Button, Data, Field, Loading, PageHeading, useAction, fields } from './ui';
 import { emptySchema } from './schema';
 import { canUsePasskeys, signInWithPasskey } from './passkeys';
 
@@ -66,7 +66,7 @@ export function App() {
 }
 
 function Login({ onSignedIn }: { onSignedIn: () => void }) {
-  const action = useAction();
+  const action = useAction({ resetOnSuccess: true });
   const [showCode, setShowCode] = useState(false);
   const [passkeys, setPasskeys] = useState(false);
   useEffect(() => { document.title = 'Sign in · CrowdSec Cloud'; }, []);
@@ -100,7 +100,6 @@ function Login({ onSignedIn }: { onSignedIn: () => void }) {
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />
         {showCode ? <Field label="Authenticator code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} /> :
           <button className="text-link" type="button" onClick={() => setShowCode(true)}>Use an authenticator code</button>}
-        {action.feedback && <Feedback {...action.feedback} />}
         <Button className="primary" disabled={action.pending}>{action.pending ? 'Signing in…' : 'Sign in'}</Button>
         {passkeys && <>
           <Button value="passwordless" formNoValidate disabled={action.pending}>Sign in with a passkey</Button>

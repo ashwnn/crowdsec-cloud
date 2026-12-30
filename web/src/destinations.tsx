@@ -1,10 +1,12 @@
 import { useState } from 'react';
-import { Link } from 'react-router-dom';
+import { Link, useSearchParams } from 'react-router-dom';
+import { rangedPath } from './time';
+import { Confirm, Editor } from './forms';
 import { z } from 'zod';
 import { send, useQuery } from './api';
 import type { Session } from './api';
 import { feedSchema } from './schema';
-import { Button, Data, Empty, Feedback, Field, PageHeading, Section, fields, useAction } from './ui';
+import { Button, Data, Empty, Field, PageHeading, Section, fields, useAction } from './ui';
 
 const formats = { plain: 'Plain text', pfsense: 'pfSense', opnsense: 'OPNsense', mikrotik: 'MikroTik', nginx: 'nginx', cloudflare: 'Cloudflare IP list JSON' };
 const formatSchema = z.enum(['plain', 'pfsense', 'opnsense', 'mikrotik', 'nginx', 'cloudflare']);
@@ -14,34 +16,35 @@ const resultSchema = z.object({ url: z.string().optional() });
 const endpoint = 'blocklist-destinations';
 
 export function Destinations({ session }: { session: Session }) {
+  const [params] = useSearchParams();
   const { query, refresh } = useQuery(endpoint, schema);
   const feeds = useQuery('feeds', feedSchema);
   const action = useAction();
   const [secret, setSecret] = useState('');
+  async function save(values: Record<string, string>) {
+    const result = await send(endpoint, session.csrf, values, resultSchema);
+    if (result.url) setSecret(result.url);
+    if (values.operation === 'delete') setSecret('');
+    refresh();
+  }
   function update(values: Record<string, string>) {
-    void action.run(async () => {
-      const result = await send(endpoint, session.csrf, values, resultSchema);
-      if (result.url) setSecret(result.url);
-      if (values.operation === 'delete') setSecret('');
-      refresh();
-    }, 'Destination updated.');
+    void action.run(() => save(values), 'Destination updated.');
   }
   return <>
     <PageHeading title="Delivery Destinations" hint="Give each firewall or integration its own feed subscriptions and download credential."
-      action={<Link className="button" to="/blocklists">Back to blocklists</Link>} />
-    {action.feedback && <Feedback {...action.feedback} />}
+      action={<div className="heading-actions"><Link className="button" to={rangedPath('/blocklists', params)}>Back to blocklists</Link>
+        <Editor trigger="New destination" title="New Destination" hint="Credentials expire after 90 days. Rotate the URL to renew access."
+          submit="Create destination" success="Destination created. Copy its URL now." disabled={action.pending}
+          onSave={values => save({ ...values, operation: 'create' })}>
+          <Field label="Destination name" name="name" maxLength={100} required placeholder="Home firewall" />
+          <label className="field">Format<select name="format">
+            {formatSchema.options.map(format => <option key={format} value={format}>{formats[format]}</option>)}
+          </select></label>
+        </Editor>
+      </div>} />
     {secret && <div className="secret-panel"><h3>Private Download URL</h3>
       <p>Save this URL now. It is not shown again after you leave this page.</p>
       <pre>{secret}</pre><Button onClick={() => setSecret('')}>Dismiss</Button></div>}
-    <Section title="New Destination" hint="Credentials expire after 90 days. Rotate to renew or revoke a leaked URL.">
-      <form className="tool-row" onSubmit={event => { event.preventDefault(); update({ ...fields(event), operation: 'create' }); }}>
-        <Field label="Destination name" name="name" maxLength={100} required />
-        <label className="field">Format<select name="format">
-          {formatSchema.options.map(format => <option key={format} value={format}>{formats[format]}</option>)}
-        </select></label>
-        <Button className="primary" disabled={action.pending}>Create destination</Button>
-      </form>
-    </Section>
     <Data query={query} onRetry={refresh}>{data => data.destinations?.length ? data.destinations.map(destination =>
       <Section key={destination.ID} title={destination.Name}
         hint={formats[destination.Format] + ' · Credential expires ' + new Date(destination.Expiry * 1000).toISOString().slice(0, 10) + ' UTC'}>
@@ -59,8 +62,10 @@ export function Destinations({ session }: { session: Session }) {
           </form> : null;
         }}</Data>
         <div className="section-foot flex gap-2 flex-wrap">
-          <Button disabled={action.pending} onClick={() => { if (window.confirm('Invalidate this destination’s existing URL?')) update({ operation: 'rotate', id: destination.ID }); }}>Rotate URL</Button>
-          <Button className="danger" disabled={action.pending} onClick={() => { if (window.confirm('Delete this destination and revoke its URL?')) update({ operation: 'delete', id: destination.ID }); }}>Delete destination</Button>
+          <Confirm label="Rotate URL" subject={destination.Name} hint="The old download URL will stop working." disabled={action.pending}
+            onConfirm={() => update({ operation: 'rotate', id: destination.ID })} />
+          <Confirm danger label="Delete destination" subject={destination.Name} hint="This removes the destination and revokes its URL." disabled={action.pending}
+            onConfirm={() => update({ operation: 'delete', id: destination.ID })} />
         </div>
       </Section>) : <Empty>No delivery destinations configured.</Empty>}</Data>
   </>;

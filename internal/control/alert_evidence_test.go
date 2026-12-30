@@ -22,6 +22,9 @@ func TestAlertEvidence(t *testing.T) {
 		t.Fatalf("ingest: %d %s", w.Code, w.Body)
 	}
 	admin := browserLogin(t, h, "admin", "test-console-passphrase")
+	if w := consoleGet(h, "/api/console/alerts", admin); w.Code != 200 || strings.Count(w.Body.String(), `"Country":"US"`) != 1 {
+		t.Fatalf("expected one signal with a country: %s", w.Body)
+	}
 	w := consoleGet(h, "/api/console/alerts/detail?machine=edge&id=detail", admin)
 	for _, part := range []string{`"country":"US"`, `"asn":64500`, `"scenario_version":"1.2"`, `"simulated":false`,
 		`"events_count":4`, `"origin":"crowdsec"`, `"path":["/login"]`, `"ID":"related"`, `"service":"ssh"`} {

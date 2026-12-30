@@ -1,7 +1,8 @@
 import { useState } from 'react';
 import type { ComponentProps, FormEvent, ReactNode } from 'react';
-import { AlertCircle, ArrowUpRight, CircleCheck, Database } from 'lucide-react';
+import { AlertCircle, ArrowUpRight, Database } from 'lucide-react';
 import type { Query } from './api';
+import { useNotify } from './toasts';
 
 export function Button({ className, ...props }: ComponentProps<'button'>) {
   return <button className={['button', className].filter(Boolean).join(' ')} {...props} />;
@@ -36,21 +37,30 @@ export function Data<T>({ query, onRetry, children }: { query: Query<T>; onRetry
   return children(query.data);
 }
 
-export function Feedback({ message, error = false }: { message: string; error?: boolean }) {
-  const Icon = error ? AlertCircle : CircleCheck;
-  return <div className={'notice ' + (error ? 'error' : 'success')} role={error ? 'alert' : 'status'}>
-    <Icon size={18} aria-hidden="true" />{message}
-  </div>;
-}
-
-export function Table({ columns, children }: { columns: string[]; children: ReactNode }) {
-  return <div className="table-scroll"><table><thead><tr>
+export function Table({ columns, children, ref, layout }: {
+  columns: string[]; children: ReactNode; ref?: React.Ref<HTMLDivElement>; layout?: 'sources' | 'signals' | 'bouncers';
+}) {
+  return <div ref={ref} className="table-scroll" data-layout={layout}><table><thead><tr>
     {columns.map(column => <th key={column} scope="col">{column}</th>)}
   </tr></thead><tbody>{children}</tbody></table></div>;
 }
 
-export function Field({ label, ...props }: ComponentProps<'input'> & { label: string }) {
-  return <label className="field">{label}<input {...props} /></label>;
+export function Field({ label, hint, ...props }: ComponentProps<'input'> & { label: string; hint?: string }) {
+  const [error, setError] = useState('');
+  return <label className="field">{label}<input {...props}
+    aria-invalid={error ? true : undefined}
+    onBlur={event => {
+      props.onBlur?.(event);
+      setError(event.currentTarget.value ? event.currentTarget.validationMessage : '');
+    }}
+    onInvalid={event => { props.onInvalid?.(event); setError(event.currentTarget.validationMessage); }}
+    onInput={event => {
+      props.onInput?.(event);
+      if (error) setError(event.currentTarget.validationMessage);
+    }} />
+    {hint && <span className="field-hint">{hint}</span>}
+    {error && <span className="field-error">{error}</span>}
+  </label>;
 }
 
 export function Spark({ points, width = 112, height = 28 }: { points: string; width?: number; height?: number }) {
@@ -70,22 +80,23 @@ export function fields(e: FormEvent<HTMLFormElement>) {
   return data;
 }
 
-export function useAction() {
+export function useAction({ resetOnSuccess = false } = {}) {
   const [pending, setPending] = useState(false);
-  const [feedback, setFeedback] = useState<{ message: string; error?: boolean } | null>(null);
-  async function run(action: () => Promise<void>, message: string) {
+  const notify = useNotify();
+  async function run(action: () => Promise<void>, message: string, onError?: (reason: string) => void) {
     setPending(true);
-    setFeedback(null);
     try {
       await action();
-      setFeedback({ message });
+      notify({ message, reset: resetOnSuccess });
     } catch (error) {
-      setFeedback({ message: error instanceof Error ? error.message : 'The operation failed.', error: true });
+      const reason = error instanceof Error ? error.message : 'The operation failed.';
+      if (onError) onError(reason);
+      else notify({ message: reason, error: true });
     } finally {
       setPending(false);
     }
   }
-  return { pending, feedback, run };
+  return { pending, run };
 }
 
 export const count = new Intl.NumberFormat();

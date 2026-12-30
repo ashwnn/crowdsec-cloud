@@ -1,9 +1,16 @@
-/.env
+.env
+.env.*
+!.env.example
+online_api_credentials.yaml
+crowdsec-state-*.tar.gz
+*.key
+*.pem
 /crowdsec-cloud
 /data/
 *.db
 *.db-shm
 *.db-wal
+*.db-journal
 /web/node_modules/
 /web/dist/*
 !/web/dist/.keep

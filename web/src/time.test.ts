@@ -1,8 +1,23 @@
 import { describe, expect, it } from 'vitest';
-import { preserveRange, rangeLabel, withPeriod } from './time';
+import { alertAge, preserveRange, rangeLabel, withPeriod } from './time';
 import { overviewSchema } from './schema';
 
 describe('time selection', () => {
+  it('picks readable units and does not show negative ages for clock drift', () => {
+    const relative = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
+    expect(alertAge(5, 1000)).toBe(relative.format(0, 'second'));
+    expect(alertAge(0, 59_000)).toBe(relative.format(-59, 'second'));
+    expect(alertAge(0, 60_000)).toBe(relative.format(-1, 'minute'));
+    expect(alertAge(0, 893 * 60_000)).toBe(relative.format(-14, 'hour'));
+    expect(alertAge(0, 86_400_000)).toBe(relative.format(-1, 'day'));
+  });
+
+  it('restarts pagination when switching ranges', () => {
+    const next = withPeriod(new URLSearchParams('page=8&view=signals'), 3600, 9000);
+    expect(next.has('page')).toBe(false);
+    expect(next.get('view')).toBe('signals');
+  });
+
   it('preserves local filters when changing time and drops them when navigating', () => {
     const original = new URLSearchParams({ scenario: 'ssh-bf' });
     const next = withPeriod(original, 3600, 9000);

@@ -14,6 +14,59 @@ import (
 	"time"
 )
 
+func TestRemediationTrend(t *testing.T) {
+	s := newTestStore(t)
+	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase"})
+	testAgent(t, s, h, "gateway")
+	admin := browserLogin(t, h, "admin", "test-console-passphrase")
+	start := time.Now().UTC().Truncate(24 * time.Hour).Add(-24 * time.Hour).Unix()
+	if _, err := s.db.Exec(`INSERT INTO engine_tags(machine, tag) VALUES ('gateway','home')`); err != nil {
+		t.Fatal(err)
+	}
+	for _, offset := range []int64{60, 360, 3600} {
+		if _, err := s.db.Exec(`INSERT INTO remediation_windows VALUES ('gateway','fw',?,300,'local','packet',7,80)`, start+offset); err != nil {
+			t.Fatal(err)
+		}
+	}
+	for _, tc := range []struct {
+		span, step int64
+		scope      string
+		buckets    int
+		total      float64
+	}{
+		{3600, 300, "&tag=home", 2, 14},
+		{86400, 3600, "&machine=gateway", 2, 21},
+		{7 * 86400, 86400, "", 1, 21},
+		{86400, 3600, "&tag=unknown", 0, 0},
+	} {
+		path := fmt.Sprintf("/api/console/remediation?from=%d&to=%d%s", start, start+tc.span, tc.scope)
+		w := consoleGet(h, path, admin)
+		var result struct {
+			Range        consoleRange
+			Tags         []string
+			Trend, Daily []struct {
+				Day   int64
+				Value float64
+			}
+		}
+		if err := json.Unmarshal(w.Body.Bytes(), &result); err != nil {
+			t.Fatal(err)
+		}
+		var total float64
+		for i, p := range result.Trend {
+			if p.Day != start+int64(i)*tc.step {
+				t.Fatalf("%s: unexpected bucket %d", path, p.Day)
+			}
+			total += p.Value
+		}
+		if result.Range.Step != tc.step || len(result.Trend) != tc.buckets || total != tc.total ||
+			len(result.Tags) != 1 || result.Tags[0] != "home" ||
+			(tc.total > 0 && (len(result.Daily) != 1 || result.Daily[0].Value != tc.total)) {
+			t.Fatalf("%s: %+v", path, result)
+		}
+	}
+}
+
 func TestRemediationAnalyticsAndNotificationRules(t *testing.T) {
 	s := newTestStore(t)
 	d, err := ParseNotificationDestinations(`{"ops":{"kind":"webhook","url":"https://example.net/surge"}}`)

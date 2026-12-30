@@ -7,7 +7,7 @@ import { send, useQuery } from './api';
 import type { Session } from './api';
 import { PasskeyManagement } from './passkeys';
 import { settingsSchema, totpSchema } from './schema';
-import { Button, Data, Empty, Feedback, Field, PageHeading, Section, Table, fields, useAction } from './ui';
+import { Button, Data, Empty, Field, PageHeading, Section, Table, fields, useAction } from './ui';
 
 const settingsResult = z.object({ token: z.string().optional(), signInRequired: z.boolean().optional() });
 const securityResult = z.object({ seed: z.string().optional(), signInRequired: z.boolean().optional() });
@@ -18,19 +18,20 @@ export function Settings({ session, onSignedOut }: AccessProps) {
   const { query, refresh } = useQuery('settings', settingsSchema);
   const action = useAction();
   const [dialog, setDialog] = useState<SettingsDialog | null>(null);
+  const [dialogError, setDialogError] = useState('');
   const [token, setToken] = useState('');
   function change(values: Record<string, string>, close = false) {
+    setDialogError('');
     void action.run(async () => {
       const response = await send('settings', session.csrf, values, settingsResult);
       if (close) setDialog(null);
       if (response.signInRequired) onSignedOut();
       if (response.token) setToken(response.token);
       refresh();
-    }, 'Workspace settings updated.');
+    }, 'Workspace settings updated.', close ? setDialogError : undefined);
   }
   return <>
     <PageHeading title="Workspace Settings" hint="Manage local accounts, automation access, and the administrative audit trail." />
-    {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Users" hint="Admins manage the workspace. Viewers can inspect operational data."
         action={<Button className="primary" onClick={() => setDialog({ kind: 'create' })}><Plus size={15} aria-hidden="true" />Add user</Button>}>
@@ -65,8 +66,10 @@ export function Settings({ session, onSignedOut }: AccessProps) {
         </tr>)}</Table> : <Empty>No audit entries.</Empty>}
       </Section>
     </>}</Data>
-    <Dialog.Root open={dialog !== null} onOpenChange={open => { if (!open) setDialog(null); }}>
-      <Dialog.Portal><div className="overlay" aria-hidden="true" /><Dialog.Content className="modal">
+    <Dialog.Root open={dialog !== null} onOpenChange={open => {
+      if (!open && !action.pending) { setDialog(null); setDialogError(''); }
+    }}>
+      <Dialog.Portal><Dialog.Overlay className="overlay" /><Dialog.Content className="modal">
         {dialog && <><Dialog.Title>{({ create: 'Add user', token: 'Create token', password: 'Reset password', delete: 'Delete user' })[dialog.kind]}</Dialog.Title>
           <Dialog.Description>{'username' in dialog ? `Account: ${dialog.username}` : 'This action is recorded in the audit log.'}</Dialog.Description>
           <form className="form-stack" onSubmit={event => {
@@ -77,11 +80,15 @@ export function Settings({ session, onSignedOut }: AccessProps) {
           }}>
             {dialog.kind === 'create' && <><Field label="Username" name="username" maxLength={32} required />
               <label className="field">Role<select name="role"><option value="viewer">Viewer</option><option value="admin">Admin</option></select></label></>}
-            {(dialog.kind === 'create' || dialog.kind === 'password') && <Field label="New password" name="password" type="password" autoComplete="new-password" minLength={16} maxLength={72} required />}
+            {(dialog.kind === 'create' || dialog.kind === 'password') && <Field label="New password" name="password" type="password" autoComplete="new-password"
+              hint="Use 16–72 bytes. Some characters take more than one byte." required onInput={({ currentTarget }) => {
+                const size = new TextEncoder().encode(currentTarget.value).length;
+                currentTarget.setCustomValidity(size && (size < 16 || size > 72) ? 'Use a password of 16–72 bytes.' : '');
+              }} />}
             {dialog.kind === 'token' && <Field label="Label" name="label" required maxLength={64} />}
             {dialog.kind === 'delete' && <p>This permanently removes this user and revokes their sessions and tokens.</p>}
-            {action.feedback?.error && <Feedback {...action.feedback} />}
-            <div className="flex gap-2"><Dialog.Close className="button" type="button">Cancel</Dialog.Close>
+            {dialogError && <div className="notice error" role="alert">{dialogError}</div>}
+            <div className="flex gap-2"><Dialog.Close className="button" type="button" disabled={action.pending}>Cancel</Dialog.Close>
               <Button className={dialog.kind === 'delete' ? 'danger' : 'primary'} disabled={action.pending}>{dialog.kind === 'delete' ? 'Delete user' : 'Save'}</Button></div>
           </form></>}
       </Dialog.Content></Dialog.Portal>
@@ -102,7 +109,6 @@ export function Security({ session, onSignedOut }: AccessProps) {
   }
   return <>
     <PageHeading title="Account Security" hint="Manage passkeys and authenticator-based two-step sign-in for your account." />
-    {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <Section title="Two-Step Sign-In" hint={data.enabled ? 'An authenticator code is required at sign-in.' : 'Protect your account with a time-based authenticator code.'}>
       {!data.enabled && !seed ? <div className="section-foot"><Button className="primary" disabled={action.pending} onClick={() => change({ operation: 'start' })}>Set up authenticator</Button></div> :
         <form className="form-stack section-foot" onSubmit={event => {

@@ -1,9 +1,28 @@
 # crowdsec-cloud
-Self-hosted control plane for CrowdSec: private CAPI, alert correlation, IP reputation, blocklists and fleet console.
 
-This project does not replace the CrowdSec Security Engine, LAPI, or bouncers.
-An unmodified engine can use the private CAPI while bouncers keep using its LAPI.
-The deployment is a single trust domain; do not expose watcher registration to the public internet.
+Run a private CrowdSec control plane on your homelab with Docker Compose.
+Investigate alerts across hosts, manage bans and blocklists, and see what
+your bouncers blocked. One Go binary serves the console and stores state in SQLite.
+
+[Quickstart](#homelab-quickstart) · [Connect an engine](#connect-an-existing-engine) ·
+[Backups](#back-up-and-upgrade) · [Contributing](CONTRIBUTING.md) · [Security](SECURITY.md) ·
+[Noncommercial license](LICENSE)
+
+[![Security Overview showing fleet health, alert activity by scenario, decision origins and source geography](docs/screenshots/overview.png)](docs/screenshots/overview.png)
+
+| Alert Explorer | Remediation Metrics |
+| --- | --- |
+| [![Alerts grouped by IP, with country, last activity, scenarios and expandable evidence](docs/screenshots/alert-explorer.png)](docs/screenshots/alert-explorer.png) | [![Dropped packets, requests and bytes with an hourly trend and per-bouncer totals](docs/screenshots/remediation-metrics.png)](docs/screenshots/remediation-metrics.png) |
+
+Screenshots use synthetic data. Select an image to see it at full size.
+
+Keep the stock CrowdSec Security Engine, local API (LAPI) and bouncers.
+Point each engine's central API (CAPI) client at this service. Bouncers still
+talk to their local engine. This project is independent of CrowdSec and does
+not include CrowdSec's hosted threat intelligence or community blocklist.
+
+**Trust boundary:** use one deployment per trusted fleet. Engines can influence
+each other's bans. Keep watcher registration off the public internet.
 
 ## License and intended use
 
@@ -11,22 +30,31 @@ I’m a big fan of CrowdSec. I built this for my own homelab so I could run a
 private control plane without paying for an enterprise plan. It isn’t meant
 to replace CrowdSec or its supported commercial offerings.
 
-This project is intended for personal, noncommercial use. It is licensed
-under [PolyForm Noncommercial 1.0.0](LICENSE); commercial use is not permitted.
+This project is **source-available**, not OSI open source. You can inspect,
+modify and share it under [PolyForm Noncommercial 1.0.0](LICENSE).
+Commercial use is not permitted. Third-party software, assets and data
+remain subject to their own terms.
 If you're deploying for a business, please purchase
 [CrowdSec](https://www.crowdsec.net/pricing) instead.
 
 ## Homelab quickstart
 
-Docker Compose v2 builds from the checkout. Before the first start, create a
-local `.env` (mode 0600) with a unique admin password of 16–72 bytes:
-
-```dotenv
-CROWDSEC_CLOUD_CONSOLE_PASSWORD='replace-with-a-long-unique-password'
-```
+Install Git and Docker with Compose v2 or newer. The first build downloads
+dependencies; no hosted CrowdSec account or separate database is required.
 
 ```sh
-docker compose up -d
+git clone https://github.com/ashwnn/crowdsec-cloud.git
+cd crowdsec-cloud
+umask 077
+cp -n .env.example .env
+```
+
+Edit `.env` and set `CROWDSEC_CLOUD_CONSOLE_PASSWORD` to a unique password
+of 16–72 bytes between the single quotes. If you change the loopback port,
+update both `CROWDSEC_CLOUD_PORT` and `CROWDSEC_CLOUD_PUBLIC_URL`.
+
+```sh
+docker compose up -d --build --wait
 docker compose ps
 ```
 
@@ -59,7 +87,7 @@ addresses; behind a proxy, use a per-client limit at the proxy as well.
 
 ## Connect an existing engine
 
-For homelab onboarding, sign in as an admin and open **Fleet → Add agent**.
+For homelab onboarding, sign in as an admin and open **Fleet → Add engine**.
 Create a unique watcher and copy the displayed `online_api_credentials.yaml`
 before leaving the page. On the CrowdSec host, place it at the path configured
 in `api.server.online_client.credentials_path` (normally
@@ -123,7 +151,7 @@ the migrated volume.
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /v3/watchers`, `POST /v3/watchers/login` | Gated registration and machine authentication. |
-| `POST /v3/signals` | Accept gzip or JSON (6 MiB decoded, 200 signals); retain normalized source, scenario, reporting agent, receipt time and optional country code/ASN from the watcher. Ignore coordinates, alert context and raw events. |
+| `POST /v3/signals` | Accept gzip or JSON (6 MiB decoded, 200 signals); retain normalized source, scenario, reporting agent, receipt time and selected evidence including optional country code/ASN. Context keys are opt-in. |
 | `POST /v3/metrics/`, `POST /v3/usage-metrics` | Keep the latest report of each kind per authenticated watcher. |
 | `GET /v3/decisions/stream` | Startup snapshot or per-machine delta, respecting community and additional pull toggles. |
 | `GET /v3/lists/{list}` | Read a linked blocklist or allowlist. The stream supplies a short-lived, list-specific key; redact query strings from proxy access logs. |
@@ -194,7 +222,12 @@ public pulse IDs were not verified.
 
 ## Console accounts and automation
 
-The alert explorer supports CIDRs, scenario and engine facets, and CSV exports
+Use **Alerts → Grouped by source** to triage repeat activity. Expand the
+activity interval for first-seen times or open a source's alert count to see
+individual signals. Select a scenario, IP or alert for details. Use **Back to
+alerts** to return to your filtered results.
+
+The alert explorer supports CIDRs, scenario and engine filters, and CSV exports
 of up to 10,000 rows from the selected time range. Exports omit context fields.
 To prune alerts at startup and hourly, set `CROWDSEC_CLOUD_ALERT_RETENTION`
 (for example `2160h` for 90 days, minimum `24h`). Unset means no pruning.
@@ -217,8 +250,17 @@ Adding a subscription scopes that feed to its subscribers; a scoped feed with
 no subscribers is no longer delivered. Decisions already downloaded by an
 engine may remain in its LAPI until the next refresh or their expiry.
 
-**Remediation** shows blocked and processed traffic from reported bouncer usage
-windows. Detection compares the last completed UTC hour, after a five-minute
+**Alerts** uses locally bundled [flag-icons](https://github.com/lipis/flag-icons)
+SVGs alongside country names. Action notifications stay in the console. Press
+F8 to focus notifications and Escape to dismiss one.
+
+**Remediation Metrics** groups bouncer reports into five-minute intervals for
+ranges up to six hours, hourly intervals through three days, and daily intervals
+beyond that. Filter by engine or tag and expand a bouncer to inspect origins.
+Gaps mean no report. If bytes are absent, you can opt into an estimate of
+512 bytes per packet. Projected savings are estimates, not measured counters.
+
+**Attack Surges** compares the last completed UTC hour, after a five-minute
 ingestion grace period, with the mean of reported hours in the preceding day.
 It requires six historical hours and at least three times the mean. The console
 uses a 50-packet minimum; admins can set a different minimum per notification
@@ -267,7 +309,8 @@ invalidate that user's sessions and automation tokens. Tokens are displayed
 once and expire after 30 days. Pass them as `Authorization: Bearer …` to
 `GET /api/v1/automation/status` for aggregate watcher and signal counts; they
 cannot authenticate to CAPI or the browser console.
-In **Security**, each user can enable a six-digit authenticator code. Save the
+In **Account Security**, each user can register a passkey on a secure origin
+or enable a six-digit authenticator code. Save the
 setup key securely before enabling it; password resets do not bypass two-step
 sign-in. The same code cannot be used twice, so wait for the next code if needed
 after enrollment.

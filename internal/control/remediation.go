@@ -116,7 +116,7 @@ func (a *api) remediationView(w http.ResponseWriter, r *http.Request, _ consoleI
 	args := []any{tr.Start, tr.End, machine, machine, tag, tag}
 	totals, err := consoleRows(ctx, a.store.db, `SELECT machine, bouncer, origin, unit, SUM(dropped), SUM(processed)
 		FROM remediation_windows src WHERE stamp >= ? AND stamp < ?`+scope+`
-		GROUP BY machine, bouncer, origin, unit ORDER BY machine, bouncer, unit, origin LIMIT 1000`,
+		GROUP BY machine, bouncer, origin, unit ORDER BY machine, bouncer, unit, origin LIMIT 1001`,
 		func(row *sql.Rows) (remediationTotal, error) {
 			var item remediationTotal
 			err := row.Scan(&item.Machine, &item.Bouncer, &item.Origin, &item.Unit, &item.Dropped, &item.Processed)
@@ -141,11 +141,23 @@ func (a *api) remediationView(w http.ResponseWriter, r *http.Request, _ consoleI
 		err := row.Scan(&p.Day, &p.Label, &p.Value)
 		return p, err
 	}
-	daily, err := consoleRows(ctx, a.store.db, `SELECT stamp / 86400 * 86400, unit, SUM(dropped)
-		FROM remediation_windows src WHERE stamp >= ? AND stamp < ?`+scope+` GROUP BY 1,2 ORDER BY 1,2`, scan, args...)
+	traffic := func(step int64) ([]point, error) {
+		return consoleRows(ctx, a.store.db, `SELECT stamp / ? * ?, unit, SUM(dropped)
+			FROM remediation_windows src WHERE stamp >= ? AND stamp < ?`+scope+` GROUP BY 1,2 ORDER BY 1,2`,
+			scan, append([]any{step, step}, args...)...)
+	}
+	daily, err := traffic(86400)
 	if err != nil {
 		failure(w, err)
 		return
+	}
+	trend := daily
+	if tr.Step != 86400 {
+		trend, err = traffic(tr.Step)
+		if err != nil {
+			failure(w, err)
+			return
+		}
 	}
 	previousArgs := append([]any{max(0, tr.Start-(tr.End-tr.Start)), tr.Start}, args[2:]...)
 	previous, err := consoleRows(ctx, a.store.db, `SELECT 0, unit, SUM(dropped) FROM remediation_windows src
@@ -166,6 +178,12 @@ func (a *api) remediationView(w http.ResponseWriter, r *http.Request, _ consoleI
 		failure(w, err)
 		return
 	}
-	reply(w, http.StatusOK, map[string]any{"totals": totals, "daily": daily, "previous": previous, "intents": intents,
+	tags, err := consoleRows(ctx, a.store.db, "SELECT DISTINCT tag FROM engine_tags ORDER BY tag LIMIT 1000", scanEngineString)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"totals": totals[:min(len(totals), 1000)], "truncated": len(totals) > 1000,
+		"tags": tags, "range": tr, "trend": trend, "daily": daily, "previous": previous, "intents": intents,
 		"surge": surge, "surging": surge.triggered(50)})
 }

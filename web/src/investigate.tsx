@@ -1,11 +1,15 @@
 import { lazy, Suspense, useState } from 'react';
-import { Activity, ArrowRight, Database, Filter, GitFork, Network, ShieldCheck } from 'lucide-react';
+import { Activity, ArrowRight, Database, Filter, GitFork, Network, Shield, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from './api';
-import { alertGroupsSchema, alertIPSchema, alertsSchema, intelligenceSchema, overviewSchema, topologySchema } from './schema';
+import { alertGroupsSchema, alertIPSchema, alertsSchema, intelligenceSchema, overviewSchema, stackSchema, topologySchema } from './schema';
+import { healthCounts } from './health';
+import { CountryLabel } from './country';
+import { useAlertLinks, useAlertReturn, useRestoreResults } from './alert-navigation';
 import type { Alert, Rank } from './schema';
-import { Button, Data, Empty, Field, Loading, PageHeading, Section, Table, count, fields } from './ui';
-import { preserveRange, rangeLabel } from './time';
+import { Button, Data, Empty, Loading, PageHeading, Section, Table, count, fields } from './ui';
+import { AddressField } from './forms';
+import { alertAge, preserveRange, rangedPath, rangeLabel } from './time';
 
 const AlertVolume = lazy(() => import('./charts').then(m => ({ default: m.AlertVolume })));
 const DeliveryFlow = lazy(() => import('./charts').then(m => ({ default: m.DeliveryFlow })));
@@ -27,16 +31,17 @@ export function Overview() {
     <PageHeading title="Security Overview" hint="Alerts, active policy, and engine health across your workspace." />
     <Data query={query} onRetry={refresh}>{({ stats, series, range, alerts }) => <>
       <div className="signal-strip">
-        <Metric label="Alerts received" value={stats.Signals} detail={rangeLabel(params)} icon={<Activity size={16} />} />
-        <Metric label="Connected engines" value={stats.Watchers} detail="Provisioned watchers" icon={<Network size={16} />} />
-        <Metric label="Active bans" value={stats.Blocks} detail="Manual and correlated" icon={<ShieldCheck size={16} />} />
-        <Metric label="Feed entries" value={stats.Origins.Parts.find(part => part.Name === 'Feed')?.Count ?? 0} detail="Unique, after policy" icon={<Database size={16} />} />
+        <Metric path="/alerts" label="Alerts received" value={stats.Signals} detail={rangeLabel(params)} icon={<Activity size={16} />} />
+        <StackMetrics />
+        <Metric path="/decisions" label="Active bans" value={stats.Blocks} detail="Manual and correlated" icon={<ShieldCheck size={16} />} />
+        <Metric path="/blocklists" label="Feed entries" value={stats.Origins.Parts.find(part => part.Name === 'Feed')?.Count ?? 0} detail="Unique, after policy" icon={<Database size={16} />} />
       </div>
       <div className="split wide">
-        <Section title="Alert Activity" hint="Volume by scenario · drag the range track to zoom">
+        <Section title="Alert Activity" hint={`${new Date(range.start * 1000).toLocaleString()} – ${new Date(range.end * 1000).toLocaleString()} · local time`}
+          action={params.has('from') && <Button className="compact" onClick={() => setParams({})}>Reset to 24h</Button>}>
           {series.length ? <Suspense fallback={<Loading />}><AlertVolume points={series} range={range} onScenario={filter} onRange={(from, to) => {
             const next = new URLSearchParams(params);
-            next.set('from', String(from)); next.set('to', String(to)); setParams(next, { replace: true });
+            next.set('from', String(from)); next.set('to', String(to)); setParams(next);
           }} /></Suspense> : <Empty>No alerts in this time range.</Empty>}
         </Section>
         <Section title="Decision Origins" hint="Live snapshot · not a count of blocked requests">
@@ -60,8 +65,26 @@ export function Overview() {
   </>;
 }
 
-function Metric({ label, value, detail, icon }: { label: string; value: number; detail: string; icon: React.ReactNode }) {
-  return <div className="metric"><span>{label}<span aria-hidden="true">{icon}</span></span><strong className="tabular-nums">{count.format(value)}</strong><small>{detail}</small></div>;
+function StackMetrics() {
+  const { query } = useQuery('stack-health', stackSchema);
+  return (['engines', 'bouncers'] as const).map(kind => {
+    const counts = query.state === 'ready' ? healthCounts(query.data[kind]) : null;
+    const engines = kind === 'engines';
+    return <Metric key={kind} path="/stack-health" label={engines ? 'Engines online' : 'Bouncers online'}
+      icon={engines ? <Network size={16} /> : <Shield size={16} />} value={counts?.online}
+      detail={counts ? <><span className={counts.offline ? 'offline' : ''}>{counts.offline} offline</span> · {counts.unknown} unknown</>
+        : query.state === 'error' ? 'Status unavailable' : 'Checking status…'} />;
+  });
+}
+
+function Metric({ path, label, value, detail, icon }: {
+  path: string; label: string; value?: number; detail: React.ReactNode; icon: React.ReactNode;
+}) {
+  const [params] = useSearchParams();
+  return <Link className="metric" to={{ pathname: path, search: preserveRange(params).toString() }}>
+    <span>{label}<span aria-hidden="true">{icon}</span></span>
+    <strong>{value === undefined ? '—' : count.format(value)}</strong><small>{detail}</small>
+  </Link>;
 }
 
 function Ranking({ items, onSelect }: { items: Rank[]; onSelect?: (value: string) => void }) {
@@ -75,38 +98,62 @@ function Ranking({ items, onSelect }: { items: Rank[]; onSelect?: (value: string
 export function Alerts() {
   const [params, setParams] = useSearchParams();
   const { query, refresh } = useQuery('alerts?' + params, alertsSchema);
+  const signals = params.get('view') === 'signals';
+  const facets = query.state === 'ready' ? query.data.facets : undefined;
+  const [showFilters, setShowFilters] = useState(false);
+  const [reset, setReset] = useState(0);
+  const active = ['source', 'scenario', 'watcher'].filter(key => params.has(key)).length;
+  function changeView(individual: boolean) {
+    const next = new URLSearchParams(params);
+    next.delete('page');
+    if (individual) next.set('view', 'signals'); else next.delete('view');
+    setParams(next);
+  }
   return <>
     <PageHeading title="Alert Explorer" hint="Investigate signals received from your security engines."
       action={<a className="button" href={'/api/console/alerts/export.csv?' + params}>Export CSV</a>} />
-    <Section title="Signals" hint={rangeLabel(params)}>
-      <Data query={query} onRetry={refresh}>{data => <>
-      <form className="tool-row" key={params.toString()} onSubmit={event => {
+    <section className="section explorer" aria-label="Alert results">
+      <div className="explorer-head">
+        <div role="group" aria-label="Alert view" className="view-switch">
+          <button type="button" aria-pressed={!signals} onClick={() => changeView(false)}>Grouped by source</button>
+          <button type="button" aria-pressed={signals} onClick={() => changeView(true)}>Individual signals</button>
+        </div>
+        <span className="muted">{rangeLabel(params)}</span>
+      </div>
+      <Button className="filter-toggle" aria-expanded={showFilters} aria-controls="alert-filters" onClick={() => setShowFilters(!showFilters)}>
+        <Filter size={15} aria-hidden="true" />Filters and sort{active ? ` (${active})` : ''}
+      </Button>
+      <form id="alert-filters" className="alert-filters" data-open={showFilters}
+        key={reset + JSON.stringify(['source', 'watcher', 'scenario', 'sort'].map(key => params.get(key)))} onSubmit={event => {
         event.preventDefault();
         const next = preserveRange(params);
+        if (signals) next.set('view', 'signals');
         for (const [key, value] of Object.entries(fields(event))) if (value.trim()) next.set(key, value.trim());
         setParams(next);
+        setShowFilters(false);
       }}>
-        <Field label="Source IP or range" name="source" defaultValue={params.get('source') ?? ''} spellCheck={false} />
-        <Facet name="scenario" label="Scenario" values={data.facets.scenario} selected={params.get('scenario') ?? ''} />
-        <Facet name="watcher" label="Engine" values={data.facets.machine} selected={params.get('watcher') ?? ''} />
-        <label className="field">View<select name="view" defaultValue={params.get('view') ?? ''}>
-          <option value="">Grouped by source</option><option value="signals">Individual signals</option>
-        </select></label>
+        <AddressField label="Source IP or range" name="source" required={false} defaultValue={params.get('source') ?? ''} />
+        <Facet name="scenario" label="Scenario" values={facets?.scenario ?? []} selected={params.get('scenario') ?? ''} />
+        <Facet name="watcher" label="Engine" values={facets?.machine ?? []} selected={params.get('watcher') ?? ''} />
         <label className="field">Sort<select name="sort" defaultValue={params.get('sort') ?? 'recent'}>
           <option value="recent">Newest first</option><option value="oldest">Oldest first</option><option value="scenario">Scenario</option>
         </select></label>
-        <Button><Filter size={15} aria-hidden="true" />Filter</Button>
-        <Button type="button" onClick={() => setParams(preserveRange(params))}>Clear</Button>
+        <div className="heading-actions">
+          <Button className="primary"><Filter size={15} aria-hidden="true" />Filter</Button>
+          <Button type="button" onClick={() => {
+            const next = preserveRange(params);
+            if (signals) next.set('view', 'signals');
+            setReset(value => value + 1);
+            setParams(next);
+          }}>Clear</Button>
+        </div>
       </form>
-      {params.get('view') === 'signals' ? <><AlertTable alerts={data.alerts} />
+      <Data query={query} onRetry={refresh}>{data => signals ? <><AlertTable alerts={data.alerts} />
         <AlertPagination page={data.page} hasNext={data.hasNext} /></> : <GroupedAlerts params={params} />}
-      </>}</Data>
-    </Section>
+      </Data>
+    </section>
   </>;
 }
-
-const relativeTime = new Intl.RelativeTimeFormat(undefined, { numeric: 'auto' });
-const countryNames = new Intl.DisplayNames(undefined, { type: 'region' });
 
 function duration(seconds: number) {
   if (seconds >= 86400) return count.format(Math.floor(seconds / 86400)) + 'd';
@@ -115,30 +162,53 @@ function duration(seconds: number) {
   return seconds + 's';
 }
 
+function Evidence({ items }: { items: string[] }) {
+  if (!items.length) return <span className="muted">—</span>;
+  if (items.length === 1 && (items[0]?.length ?? 0) <= 42) return <span>{items[0]}</span>;
+  return <details className="evidence"><summary>{items.length === 1 ? 'View value' : `${items.length} values`}</summary>
+    {items.map((item, index) => <p key={index}>{item}</p>)}</details>;
+}
+
+const seenAt = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
 function GroupedAlerts({ params }: { params: URLSearchParams }) {
+  const links = useAlertLinks();
+  const restore = useRestoreResults();
   const { query, refresh } = useQuery('alerts/groups?' + params, alertGroupsSchema);
+  const context = query.state === 'ready' && query.data.groups.some(group => group.Context.length);
   return <Data query={query} onRetry={refresh}>{data => data.groups.length ? <>
-    <Table columns={['Last Alert', 'Source', 'Detection and Scenarios', 'Alert Context']}>{data.groups.map(group => {
+    <Table ref={restore} layout="sources" columns={['Source', 'Activity', 'Detection and Scenarios', ...(context ? ['Alert Context'] : [])]}>{data.groups.map(group => {
       const last = new Date(group.Last * 1000);
-      const code = group.Country.toUpperCase();
-      const country = /^[A-Z]{2}$/.test(code) ? String.fromCodePoint(...Array.from(code, ch => 0x1f1e6 + ch.charCodeAt(0) - 65)) +
-        ' ' + (countryNames.of(code) ?? code) : '';
+      const country = /^[a-z]{2}$/i.test(group.Country) && group.Country;
       const drilldown = new URLSearchParams(params);
       drilldown.delete('page');
       drilldown.set('view', 'signals');
       drilldown.set('source', group.Value);
+      const scenarios = group.Scenarios.map(item => <Link {...links} key={item.value} className="text-link scenario-name" to={{ pathname: '/alerts/scenario',
+        search: new URLSearchParams([...preserveRange(params), ['scenario', item.value]]).toString() }}>
+        {item.value}<span className="muted">×{count.format(item.count)}</span></Link>);
+      const tone = group.Reputation === 'Malicious' ? 'stale' : group.Reputation === 'Allowlisted' ? 'fresh' : 'aging';
       return <tr key={group.Value}>
-        <td><strong>{relativeTime.format(Math.min(0, Math.round((last.getTime() - Date.now()) / 60000)), 'minute')}</strong>
-          <div className="muted"><time dateTime={last.toISOString()}>{last.toLocaleString()}</time></div>
-          <div>{count.format(group.Count)} {group.Count === 1 ? 'alert' : 'alerts'} over {duration(group.Last - group.First)}</div>
-          <div className="muted">Started: {group.Started ? new Date(group.Started * 1000).toLocaleString() : 'Not reported'}</div></td>
-        <td><code>{group.Value}</code> <span className="pill" title="Based on local policy, enabled feeds, and reported signals">{group.Reputation}</span>
-          {(country || group.ASName) && <div className="muted">{[country, group.ASName].filter(Boolean).join(' · ')}</div>}
-          <Link className="text-link" to={{ pathname: '/alerts', search: drilldown.toString() }}>View {count.format(group.Count)} {group.Count === 1 ? 'alert' : 'alerts'}</Link></td>
-        <td>{group.Kinds.map(item => <div key={item.value}>{({ crowdsec: 'Log Detection', waf: 'WAF' } as Record<string, string>)[item.value] ?? item.value} ×{item.count}</div>)}
-          {group.Scenarios.map(item => <Link key={item.value} className="pill text-link" to={{ pathname: '/alerts/scenario',
-            search: new URLSearchParams([...preserveRange(params), ['scenario', item.value]]).toString() }}>{item.value} ×{item.count}</Link>)}</td>
-        <td>{group.Context.length ? group.Context.map(item => <span className="pill" key={item.value}>{item.value} ×{item.count}</span>) : <span className="muted">None reported</span>}</td>
+        <td><div className="source-title">{group.Value.includes('/') ? <code>{group.Value}</code> : <Link {...links} className="text-link"
+          to={{ pathname: '/alerts/ip/' + encodeURIComponent(group.Value), search: preserveRange(params).toString() }}><code>{group.Value}</code></Link>}
+          <span className={'pill ' + tone} title="Based on local policy, enabled feeds, and reported signals">{group.Reputation}</span></div>
+          {country && <div><CountryLabel code={country} /></div>}
+          {group.ASName && <div className="muted">{group.ASName}</div>}</td>
+        <td className="tabular-nums"><strong>{alertAge(group.Last)}</strong>
+          <div className="muted"><time dateTime={last.toISOString()} title={last.toLocaleString()}>{seenAt.format(last)}</time></div>
+          {(group.Count > 1 || group.Started > 0) && <details className="evidence">
+            <summary>{group.Count > 1 ? `Over ${duration(group.Last - group.First)}` : 'Start time'}</summary>
+            <p>First seen: {new Date(group.First * 1000).toLocaleString()}</p>
+            {group.Started > 0 && <p>Started: {new Date(group.Started * 1000).toLocaleString()}</p>}</details>}
+          <Link className="text-link" to={{ pathname: '/alerts', search: drilldown.toString() }} onClick={event => {
+            links.onClick?.(event);
+            if (!event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey) window.scrollTo(0, 0);
+          }}>View {count.format(group.Count)} {group.Count === 1 ? 'alert' : 'alerts'}</Link></td>
+        <td>{group.Kinds.filter(item => item.value !== 'Unspecified').map(item => <div className="muted" key={item.value}>{({ crowdsec: 'Log Detection', waf: 'WAF' } as Record<string, string>)[item.value] ?? item.value} ×{item.count}</div>)}
+          {scenarios.slice(0, 2)}
+          {scenarios.length > 2 && <details className="evidence"><summary>{scenarios.length - 2} more scenarios</summary>{scenarios.slice(2)}</details>}</td>
+        {context && <td className={group.Context.length ? undefined : 'empty-context'}><span className="mobile-context">Context: </span>
+          <Evidence items={group.Context.map(item => `${item.value} ×${item.count}`)} /></td>}
       </tr>;
     })}</Table>
     <AlertPagination page={data.page} hasNext={data.hasNext} />
@@ -158,8 +228,10 @@ function AlertPagination({ page, hasNext }: { page: number; hasNext: boolean }) 
   function go(next: number) {
     const query = new URLSearchParams(params);
     query.set('page', String(next));
-    setParams(query);
+    setParams(query, { state: back.state });
+    window.scrollTo(0, 0);
   }
+  const back = useAlertReturn();
   return <div className="pagination section-foot">
     <Button disabled={page <= 1} onClick={() => go(page - 1)}>Previous</Button>
     <span className="muted">Page {page}</span>
@@ -168,12 +240,13 @@ function AlertPagination({ page, hasNext }: { page: number; hasNext: boolean }) 
 }
 
 export function AlertIP() {
+  const back = useAlertReturn();
   const { ip } = useParams();
   const [params] = useSearchParams();
   const { query, refresh } = useQuery('alerts/ip/' + encodeURIComponent(ip ?? '') + '?' + params, alertIPSchema);
   return <>
     <PageHeading title={ip ?? 'IP Investigation'} hint="Investigate activity and active policy involving this address."
-      action={<Link className="button" to={{ pathname: '/alerts', search: preserveRange(params).toString() }}>Back to alerts</Link>} />
+      action={<Link className="button" {...back}>Back to alerts</Link>} />
     {ip && <IPIntelligence ip={ip} />}
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Feed Membership" hint="Enabled feeds with a matching address or range.">
@@ -207,6 +280,8 @@ function IPIntelligence({ ip }: { ip: string }) {
 }
 
 function AlertTable({ alerts }: { alerts: Alert[] }) {
+  const links = useAlertLinks();
+  const restore = useRestoreResults();
   const [params] = useSearchParams();
   const [hidden, setHidden] = useState<string[]>([]);
   const includeContext = alerts.some(alert => alert.context) && !hidden.includes('Context');
@@ -220,14 +295,16 @@ function AlertTable({ alerts }: { alerts: Alert[] }) {
       const checked = event.currentTarget.checked;
       setHidden(current => checked ? current.filter(item => item !== column) : [...current, column]);
     }} /> {column}</label>)}
-  </div></details><Table columns={columns}>{alerts.map((alert, index) => <tr key={alert.Value + alert.Reported + index}>
-    <td>{alert.Value.includes('/') ? <code>{alert.Value}</code> : <Link className="text-link" to={{ pathname: '/alerts/ip/' + encodeURIComponent(alert.Value), search: preserveRange(params).toString() }}><code>{alert.Value}</code></Link>}
-      {alert.Exit && <span className="pill">Tor exit</span>}</td>
-    {!hidden.includes('Scenario') && <td><Link className="text-link" to={{ pathname: '/alerts/scenario',
+  </div></details><Table ref={restore} layout="signals" columns={columns}>{alerts.map((alert, index) => <tr key={alert.Value + alert.Reported + index}>
+    <td>{alert.Value.includes('/') ? <code>{alert.Value}</code> : <Link {...links} className="text-link" to={{ pathname: '/alerts/ip/' + encodeURIComponent(alert.Value), search: preserveRange(params).toString() }}><code>{alert.Value}</code></Link>}
+      {alert.Exit && <span className="pill">Tor exit</span>}
+      {alert.Country && <div className="muted"><CountryLabel code={alert.Country} /></div>}</td>
+    {!hidden.includes('Scenario') && <td><Link {...links} className="text-link" to={{ pathname: '/alerts/scenario',
       search: new URLSearchParams([...preserveRange(params), ['scenario', alert.Scenario]]).toString() }}>{alert.Scenario}</Link></td>}
-    {!hidden.includes('Engine') && <td>{alert.Watcher}</td>}{!hidden.includes('Received (UTC)') && <td className="muted">{alert.Reported}</td>}
-    {includeContext && <td>{Object.entries(alert.context ?? {}).map(([key, values]) => <div key={key}>{key}: {values.join(', ')}</div>)}</td>}
-    <td>{alert.ID && <Link className="text-link" to={{ pathname: '/alerts/detail',
+    {!hidden.includes('Engine') && <td><span className="mobile-context">Engine: </span><Link className="text-link" to={rangedPath('/fleet/' + encodeURIComponent(alert.Watcher), params)}>{alert.Watcher}</Link></td>}{!hidden.includes('Received (UTC)') && <td className="muted">{alert.Reported}<span className="mobile-context"> UTC</span></td>}
+    {includeContext && <td className={alert.context ? undefined : 'empty-context'}><span className="mobile-context">Context: </span>
+      <Evidence items={Object.entries(alert.context ?? {}).flatMap(([key, values]) => values.map(value => `${key}: ${value}`))} /></td>}
+    <td>{alert.ID && <Link {...links} className="text-link" to={{ pathname: '/alerts/detail',
       search: new URLSearchParams([...preserveRange(params), ['machine', alert.Watcher], ['id', alert.ID]]).toString() }}>View alert</Link>}</td>
   </tr>)}</Table></>;
 }

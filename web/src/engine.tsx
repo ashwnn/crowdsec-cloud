@@ -1,15 +1,18 @@
 import { useState } from 'react';
-import { Link, useNavigate, useParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
+import { rangedPath } from './time';
+import { Confirm, Editor, PolicyFields } from './forms';
 import { z } from 'zod';
 import { send, useQuery } from './api';
 import type { Session } from './api';
 import { engineSchema, feedSchema } from './schema';
-import { Button, Data, Empty, Feedback, Field, PageHeading, Section, Table, fields, useAction } from './ui';
+import { Button, Data, Empty, Field, PageHeading, Section, Table, fields, useAction } from './ui';
 
 const changeSchema = z.object({ credentials: z.string().optional() });
 
 export function EngineDetail({ session }: { session: Session }) {
   const { id } = useParams();
+  const [params] = useSearchParams();
   const endpoint = 'fleet/' + encodeURIComponent(id ?? '');
   const { query, refresh } = useQuery(endpoint, engineSchema);
   const feeds = useQuery('feeds', feedSchema);
@@ -21,7 +24,7 @@ export function EngineDetail({ session }: { session: Session }) {
     void action.run(async () => {
       const result = await send(endpoint, session.csrf, { ...values, operation }, changeSchema);
       if (operation === 'delete') {
-        await navigate('/fleet');
+        await navigate(rangedPath('/fleet', params));
       } else {
         setCredentials(result.credentials ?? '');
         refresh();
@@ -30,8 +33,7 @@ export function EngineDetail({ session }: { session: Session }) {
   }
   return <>
     <PageHeading title={query.state === 'ready' ? query.data.name || query.data.id : id ?? 'Engine Details'}
-      hint="Engine health, identity, and targeted private policy." action={<Link className="button" to="/fleet">Back to fleet</Link>} />
-    {action.feedback && <Feedback {...action.feedback} />}
+      hint="Engine health, identity, and targeted private policy." action={<Link className="button" to={rangedPath('/fleet', params)}>Back to fleet</Link>} />
     {credentials && <div className="secret-panel"><h3>New Online API Credentials</h3>
       <p>Replace the credentials on this engine and restart CrowdSec. This value is not shown again after you leave this page.</p>
       <pre>{credentials}</pre><Button onClick={() => setCredentials('')}>Dismiss</Button></div>}
@@ -47,17 +49,17 @@ export function EngineDetail({ session }: { session: Session }) {
           <Button disabled={action.pending}>Save identity</Button>
         </form>
       </Section>}
-      <Section title="Targeted Bans" hint="Apply a decision to this engine only, or to all engines carrying a selected tag.">
+      <Section title="Targeted Bans" hint="Apply a decision to this engine only, or to all engines carrying a selected tag."
+        action={admin && <Editor trigger="Add targeted ban" title="Add a Targeted Ban" hint={`Applies to ${data.name || data.id} unless you select a tag.`}
+          submit="Add targeted ban" success="Targeted ban added." disabled={action.pending} onSave={async values => {
+            await send(endpoint, session.csrf, { ...values, operation: 'ban.save' }, changeSchema);
+            refresh();
+          }}><PolicyFields targeted /><Target tags={data.tags} /></Editor>}>
         {data.bans.length ? <Table columns={['Address', 'Target', 'Reason', 'Expires (UTC)', ...(admin ? ['Actions'] : [])]}>
           {data.bans.map(item => <tr key={item.Target + item.Value}><td><code>{item.Value}</code></td><td>{item.Target}</td>
             <td>{item.Reason}</td><td>{item.Expiry}</td>{admin && <td><Button disabled={action.pending}
               onClick={() => update('ban.remove', { value: item.Value, tag: tagFrom(item.Target) })}>Unban</Button></td>}</tr>)}
         </Table> : <Empty>No targeted bans.</Empty>}
-        {admin && <form className="tool-row" onSubmit={event => { event.preventDefault(); update('ban.save', fields(event)); }}>
-          <Field label="IP or CIDR" name="value" required /><Field label="Reason" name="reason" required maxLength={256} />
-          <Field label="Duration" name="duration" defaultValue="24h" required /><Target tags={data.tags} />
-          <Button disabled={action.pending}>Add targeted ban</Button>
-        </form>}
       </Section>
       <Section title="Feed Subscriptions" hint="Adding a target scopes the feed to subscribers. Removing the last target leaves the feed private and unsubscribed.">
         {data.subscriptions.length ? <Table columns={['Feed', 'Target', ...(admin ? ['Actions'] : [])]}>
@@ -72,10 +74,14 @@ export function EngineDetail({ session }: { session: Session }) {
       </Section>
       {admin && <Section title="Engine Lifecycle" hint="Revoking or archiving stops private CAPI access. Delete permanently removes engine history and requires archive first.">
         <div className="section-foot flex gap-2 flex-wrap">
-          {data.state !== 'archived' && <Button disabled={action.pending} onClick={() => { if (window.confirm('Invalidate the existing credentials and issue new ones?')) update('rotate'); }}>Rotate credentials</Button>}
-          {data.state === 'active' && <Button disabled={action.pending} onClick={() => { if (window.confirm('Revoke this engine’s access?')) update('revoke'); }}>Revoke access</Button>}
-          {data.state !== 'archived' ? <Button disabled={action.pending} onClick={() => { if (window.confirm('Archive this engine and revoke its access?')) update('archive'); }}>Archive</Button> :
-            <Button className="danger" disabled={action.pending} onClick={() => { if (window.confirm('Permanently delete the engine and its alerts?')) update('delete'); }}>Delete engine</Button>}
+          {data.state !== 'archived' && <Confirm label="Rotate credentials" subject={data.id} hint="Existing credentials will stop working. Install the new credentials on the engine."
+            disabled={action.pending} onConfirm={() => update('rotate')} />}
+          {data.state === 'active' && <Confirm label="Revoke access" subject={data.id} hint="The engine will lose access to the private API."
+            disabled={action.pending} onConfirm={() => update('revoke')} />}
+          {data.state !== 'archived' ? <Confirm label="Archive" subject={data.id} hint="This also revokes access to the private API."
+            disabled={action.pending} onConfirm={() => update('archive')} /> :
+            <Confirm danger label="Delete engine" subject={data.id} hint="This permanently deletes the engine and its alerts."
+              disabled={action.pending} onConfirm={() => update('delete')} />}
         </div>
       </Section>}
     </>}</Data>
