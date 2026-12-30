@@ -80,6 +80,7 @@ func serve(ctx context.Context, args []string) error {
 	cert := flags.String("tls-cert", "", "TLS certificate file")
 	key := flags.String("tls-key", "", "TLS key file")
 	insecure := flags.Bool("allow-plain-http", false, "allow cleartext on a non-loopback listener behind a trusted TLS proxy")
+	console := flags.Bool("console", false, "enable the browser console after provisioning an administrator")
 	if err := flags.Parse(args); err != nil {
 		return err
 	}
@@ -105,6 +106,7 @@ func serve(ctx context.Context, args []string) error {
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
 		ConsolePassword: os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
+		ConsoleEnabled:  *console,
 	})
 	if err != nil {
 		return err

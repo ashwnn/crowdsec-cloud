@@ -3,8 +3,6 @@ package control
 import (
 	"bytes"
 	"context"
-	"crypto/sha256"
-	"crypto/subtle"
 	"database/sql"
 	_ "embed"
 	"html/template"
@@ -32,23 +30,16 @@ type recentAlert struct {
 type consoleData struct {
 	Watchers []watcherStatus
 	Alerts   []recentAlert
+	Identity consoleIdentity
 }
 
-func (a *api) console(w http.ResponseWriter, r *http.Request) {
-	w.Header().Set("Cache-Control", "no-store")
-	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; frame-ancestors 'none'; base-uri 'none'")
-	name, password, ok := r.BasicAuth()
-	want, got := sha256.Sum256([]byte(a.config.ConsolePassword)), sha256.Sum256([]byte(password))
-	if !ok || name != "admin" || subtle.ConstantTimeCompare(want[:], got[:]) != 1 {
-		w.Header().Set("WWW-Authenticate", `Basic realm="CrowdSec Cloud", charset="UTF-8"`)
-		http.Error(w, "Console credentials required", http.StatusUnauthorized)
-		return
-	}
+func (a *api) console(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
 	data, err := a.store.consoleData(r.Context(), time.Now())
 	if err != nil {
 		failure(w, err)
 		return
 	}
+	data.Identity = identity
 	var buf bytes.Buffer
 	if err := consolePage.Execute(&buf, data); err != nil {
 		failure(w, err)

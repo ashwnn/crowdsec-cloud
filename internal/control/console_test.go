@@ -3,6 +3,7 @@ package control
 import (
 	"net/http"
 	"net/http/httptest"
+	"net/url"
 	"strings"
 	"testing"
 	"time"
@@ -15,7 +16,7 @@ func TestConsole(t *testing.T) {
 	}
 	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase"})
 	watcher := testAgent(t, s, h, "edge-01")
-	if w := request(t, h, http.MethodGet, "/console/", watcher, nil); w.Code != http.StatusUnauthorized {
+	if w := request(t, h, http.MethodGet, "/console/", watcher, nil); w.Code != http.StatusSeeOther {
 		t.Fatalf("console accepted watcher credentials: %d", w.Code)
 	}
 	if w := request(t, h, http.MethodPost, "/v3/metrics/", watcher, map[string]any{}); w.Code != http.StatusOK {
@@ -25,7 +26,7 @@ func TestConsole(t *testing.T) {
 	mustExec(t, s, "INSERT INTO signals VALUES ('edge-01', 'one', '192.0.2.7', '<script>', ?)", now)
 	mustExec(t, s, "INSERT INTO feed_entries VALUES ('tor-exits', '192.0.2.7', ?)", now+60)
 	r := httptest.NewRequest(http.MethodGet, "/console/", nil)
-	r.SetBasicAuth("admin", "test-console-passphrase")
+	r.AddCookie(browserLogin(t, h, "admin", "test-console-passphrase"))
 	w := httptest.NewRecorder()
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusOK {
@@ -35,5 +36,75 @@ func TestConsole(t *testing.T) {
 		if !strings.Contains(w.Body.String(), expected) {
 			t.Errorf("console missing %q", expected)
 		}
+	}
+}
+
+func consolePost(h http.Handler, path string, cookie *http.Cookie, form url.Values) *httptest.ResponseRecorder {
+	r := httptest.NewRequest(http.MethodPost, path, strings.NewReader(form.Encode()))
+	r.Header.Set("Content-Type", "application/x-www-form-urlencoded")
+	if cookie != nil {
+		r.AddCookie(cookie)
+	}
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	return w
+}
+
+func browserLogin(t *testing.T, h http.Handler, username, password string) *http.Cookie {
+	t.Helper()
+	page := request(t, h, http.MethodGet, "/console/login", "", nil)
+	if cookies := page.Result().Cookies(); len(cookies) == 1 {
+		login := cookies[0]
+		w := consolePost(h, "/console/login", login, url.Values{"csrf": {login.Value}, "username": {username}, "password": {password}})
+		if w.Code == http.StatusSeeOther {
+			for _, c := range w.Result().Cookies() {
+				if c.Name == "__Host-cc_session" && c.Secure && c.HttpOnly && c.SameSite == http.SameSiteStrictMode {
+					return c
+				}
+			}
+		}
+		t.Fatalf("sign-in: status %d", w.Code)
+	}
+	t.Fatalf("no login cookie, status %d", page.Code)
+	return nil
+}
+
+func TestConsolePrivileges(t *testing.T) {
+	s := newTestStore(t)
+	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase"})
+	admin := browserLogin(t, h, "admin", "test-console-passphrase")
+	form := url.Values{"operation": {"user.create"}, "username": {"observer"}, "role": {"viewer"}, "password": {"test-viewer-passphrase"}}
+	if w := consolePost(h, "/console/settings", admin, form); w.Code != http.StatusForbidden {
+		t.Fatalf("admin write without csrf: %d", w.Code)
+	}
+	form.Set("csrf", consoleCSRF(admin.Value))
+	if w := consolePost(h, "/console/settings", admin, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("admin write: %d", w.Code)
+	}
+	viewer := browserLogin(t, h, "observer", "test-viewer-passphrase")
+	form.Set("csrf", consoleCSRF(viewer.Value))
+	if w := consolePost(h, "/console/settings", viewer, form); w.Code != http.StatusForbidden {
+		t.Fatalf("viewer write: %d", w.Code)
+	}
+	token, err := s.createAutomationToken(t.Context(), "admin", "health check")
+	if err != nil {
+		t.Fatal(err)
+	}
+	if w := request(t, h, http.MethodGet, "/api/v1/automation/status", token, nil); w.Code != http.StatusOK {
+		t.Fatalf("automation auth: %d", w.Code)
+	}
+	if w := request(t, h, http.MethodGet, "/v3/decisions/stream", token, nil); w.Code != http.StatusUnauthorized {
+		t.Fatalf("automation token accepted by CAPI: %d", w.Code)
+	}
+	form = url.Values{"csrf": {consoleCSRF(viewer.Value)}}
+	if w := consolePost(h, "/console/logout", viewer, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("viewer logout: %d", w.Code)
+	}
+	r := httptest.NewRequest(http.MethodGet, "/console/", nil)
+	r.AddCookie(viewer)
+	w := httptest.NewRecorder()
+	h.ServeHTTP(w, r)
+	if w.Code != http.StatusSeeOther {
+		t.Fatalf("logged-out session reused: %d", w.Code)
 	}
 }

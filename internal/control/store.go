@@ -109,6 +109,32 @@ CREATE TABLE policy_audit (
 	reason TEXT NOT NULL,
 	expires_at INTEGER NOT NULL,
 	changed_at INTEGER NOT NULL
+);`, `
+CREATE TABLE console_users (
+	name TEXT PRIMARY KEY,
+	password_hash BLOB NOT NULL,
+	role TEXT NOT NULL CHECK (role IN ('admin', 'viewer')),
+	created_at INTEGER NOT NULL
+);
+CREATE TABLE console_sessions (
+	digest BLOB PRIMARY KEY,
+	username TEXT NOT NULL REFERENCES console_users(name) ON DELETE CASCADE,
+	expires_at INTEGER NOT NULL
+);
+CREATE INDEX console_sessions_expiry ON console_sessions(expires_at);
+CREATE TABLE console_tokens (
+	id TEXT PRIMARY KEY,
+	digest BLOB NOT NULL UNIQUE,
+	username TEXT NOT NULL REFERENCES console_users(name) ON DELETE CASCADE,
+	label TEXT NOT NULL,
+	expires_at INTEGER NOT NULL
+);
+CREATE TABLE console_audit (
+	id INTEGER PRIMARY KEY,
+	actor TEXT NOT NULL,
+	action TEXT NOT NULL,
+	target TEXT NOT NULL,
+	created_at INTEGER NOT NULL
 );`}
 
 func migrate(ctx context.Context, db *sql.DB) error {

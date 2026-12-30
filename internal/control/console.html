@@ -7,11 +7,11 @@
   <link rel="stylesheet" href="/console/style.css">
 </head>
 <body>
-  <header class="masthead"><div class="frame"><strong>CrowdSec Cloud</strong><span>Private control plane</span></div></header>
+  <header class="masthead"><div class="frame"><strong>CrowdSec Cloud</strong><form action="/console/logout" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}"><button type="submit">Sign out</button></form></div></header>
   <main class="frame">
     <div class="intro">
       <div><h1>Operations</h1><p>Review watcher reports and recent alerts from this instance.</p></div>
-      <a href="/console/">Refresh view</a>
+      <div>{{if .Identity.Admin}}<a href="/console/settings">Settings</a> · {{end}}<a href="/console/">Refresh view</a></div>
     </div>
     <div class="workspace">
       <section class="watchers" aria-labelledby="watchers">

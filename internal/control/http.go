@@ -18,13 +18,15 @@ type Config struct {
 	PublicURL         *url.URL
 	RegistrationToken string
 	ConsolePassword   string
+	ConsoleEnabled    bool
 }
 
 type api struct {
-	store     *Store
-	config    Config
-	key       []byte
-	dummyHash []byte
+	store      *Store
+	config     Config
+	key        []byte
+	dummyHash  []byte
+	loginLimit loginThrottle
 }
 
 // Handler constructs the compatibility API using the store's persistent signing key.
@@ -49,8 +51,23 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux.HandleFunc("GET /v3/lists/{list}", a.list)
 	mux.HandleFunc("GET /healthz", a.health)
 	if cfg.ConsolePassword != "" {
-		mux.HandleFunc("GET /console/{$}", a.console)
-		mux.HandleFunc("GET /console/style.css", serveConsoleCSS)
+		if err := s.BootstrapConsole(ctx, cfg.ConsolePassword); err != nil {
+			return nil, err
+		}
+		cfg.ConsoleEnabled = true
+	}
+	a.config = cfg
+	a.config.ConsolePassword = ""
+	if cfg.ConsoleEnabled {
+		if cfg.PublicURL != nil && cfg.PublicURL.Scheme == "http" {
+			if _, secure := a.consoleCookieName("session"); secure {
+				return nil, errors.New("the console requires an HTTPS public URL outside loopback")
+			}
+		}
+		if err := s.requireConsoleAdmin(ctx); err != nil {
+			return nil, err
+		}
+		a.consoleRoutes(mux)
 	}
 	return mux, nil
 }
