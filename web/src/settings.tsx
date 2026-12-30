@@ -5,6 +5,7 @@ import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { z } from 'zod';
 import { send, useQuery } from './api';
 import type { Session } from './api';
+import { PasskeyManagement } from './passkeys';
 import { settingsSchema, totpSchema } from './schema';
 import { Button, Data, Empty, Feedback, Field, PageHeading, Section, Table, fields, useAction } from './ui';
 
@@ -100,7 +101,7 @@ export function Security({ session, onSignedOut }: AccessProps) {
     }, 'Account security updated.');
   }
   return <>
-    <PageHeading title="Account Security" hint="Manage authenticator-based two-step sign-in for your account." />
+    <PageHeading title="Account Security" hint="Manage passkeys and authenticator-based two-step sign-in for your account." />
     {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <Section title="Two-Step Sign-In" hint={data.enabled ? 'An authenticator code is required at sign-in.' : 'Protect your account with a time-based authenticator code.'}>
       {!data.enabled && !seed ? <div className="section-foot"><Button className="primary" disabled={action.pending} onClick={() => change({ operation: 'start' })}>Set up authenticator</Button></div> :
@@ -114,5 +115,6 @@ export function Security({ session, onSignedOut }: AccessProps) {
           <Button className={data.enabled ? 'danger' : 'primary'} disabled={action.pending}>{data.enabled ? 'Disable two-step sign-in' : 'Verify and enable'}</Button>
         </form>}
     </Section>}</Data>
+    <PasskeyManagement session={session} />
   </>;
 }

@@ -9,6 +9,7 @@ import (
 )
 
 func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
+	a.passkeyRoutes(mux)
 	mux.HandleFunc("GET /api/console/login", a.consoleAPIChallenge)
 	mux.HandleFunc("POST /api/console/login", a.consoleAPISignIn)
 	mux.HandleFunc("GET /api/console/session", a.consoleAPIAccess(false, a.consoleAPIIdentity))
@@ -44,7 +45,7 @@ func (a *api) consoleAPIChallenge(w http.ResponseWriter, _ *http.Request) {
 	consoleHeaders(w)
 	token := randomConsoleToken()
 	a.setConsoleCookie(w, "login", token, 600)
-	reply(w, http.StatusOK, map[string]string{"csrf": consoleCSRF(token)})
+	reply(w, http.StatusOK, map[string]any{"csrf": consoleCSRF(token), "passkeys": a.passkeys != nil})
 }
 
 func (a *api) consoleAPISignIn(w http.ResponseWriter, r *http.Request) {

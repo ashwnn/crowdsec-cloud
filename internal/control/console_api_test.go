@@ -114,7 +114,14 @@ func TestConsoleAPISession(t *testing.T) {
 	request(http.MethodGet, "/session", "", "", "", nil, 401)
 	w := request(http.MethodGet, "/login", "", "", "", nil, 200)
 	challenge := consoleAPICookie(t, w, "__Host-cc_login")
-	csrf := consoleAPIFields(t, w)["csrf"]
+	var login struct {
+		CSRF     string
+		Passkeys bool
+	}
+	if err := json.Unmarshal(w.Body.Bytes(), &login); err != nil || !login.Passkeys {
+		t.Fatalf("unexpected login challenge: %v", err)
+	}
+	csrf := login.CSRF
 	const credentials = `{"username":"admin","password":"` + password + `"}`
 	request(http.MethodPost, "/login", credentials, csrf, origin, nil, 403)
 	request(http.MethodPost, "/login", credentials, csrf, "https://unrelated.example", challenge, 403)

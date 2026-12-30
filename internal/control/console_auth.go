@@ -158,13 +158,9 @@ func (a *api) consoleLoginLimited(w http.ResponseWriter, r *http.Request) bool {
 
 func (a *api) startConsoleSession(w http.ResponseWriter, ctx context.Context, username, password, code string) error {
 	user := strings.ToLower(strings.TrimSpace(username))
-	hash := a.dummyHash
-	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", user).Scan(&hash)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+	hash, err := a.checkConsolePassword(ctx, user, password)
+	if err != nil {
 		return err
-	}
-	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || err != nil {
-		return sql.ErrNoRows
 	}
 	valid, err := a.verifyConsoleTOTP(ctx, user, code, time.Now())
 	if err != nil {
@@ -173,6 +169,22 @@ func (a *api) startConsoleSession(w http.ResponseWriter, ctx context.Context, us
 	if !valid {
 		return sql.ErrNoRows
 	}
+	return a.issueConsoleSession(w, ctx, user, hash)
+}
+
+func (a *api) checkConsolePassword(ctx context.Context, user, password string) ([]byte, error) {
+	hash := a.dummyHash
+	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", user).Scan(&hash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return nil, err
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || err != nil {
+		return nil, sql.ErrNoRows
+	}
+	return hash, nil
+}
+
+func (a *api) issueConsoleSession(w http.ResponseWriter, ctx context.Context, user string, hash []byte) error {
 	token := randomConsoleToken()
 	if err := a.store.createSession(ctx, user, token, hash); err != nil {
 		return err

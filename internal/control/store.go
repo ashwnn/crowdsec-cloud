@@ -256,6 +256,24 @@ CREATE TABLE signal_evidence (
 	PRIMARY KEY (machine, id),
 	FOREIGN KEY (machine, id) REFERENCES signals(machine, id) ON DELETE CASCADE
 );
+`, `
+CREATE TABLE console_passkeys (
+	id BLOB PRIMARY KEY NOT NULL,
+	username TEXT NOT NULL REFERENCES console_users(name) ON DELETE CASCADE,
+	name TEXT NOT NULL,
+	credential TEXT NOT NULL
+);
+CREATE INDEX console_passkeys_user ON console_passkeys(username);
+CREATE TABLE console_passkey_ceremonies (
+	binding BLOB NOT NULL,
+	kind TEXT NOT NULL,
+	username TEXT NOT NULL,
+	name TEXT NOT NULL,
+	hash BLOB NOT NULL,
+	state TEXT NOT NULL,
+	expiry INTEGER NOT NULL,
+	PRIMARY KEY(binding, kind)
+);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

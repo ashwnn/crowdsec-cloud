@@ -24,7 +24,7 @@ export async function request<S extends z.ZodType>(path: string, schema: S, opti
   return parsed.data;
 }
 
-export function send<S extends z.ZodType>(path: string, csrf: string, fields: Record<string, string>, schema: S) {
+export function send<S extends z.ZodType>(path: string, csrf: string, fields: Record<string, unknown>, schema: S) {
   return request(path, schema, {
     method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-Token': csrf },
     body: JSON.stringify(fields),

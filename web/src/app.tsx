@@ -7,6 +7,7 @@ import { RequestError, send, sessionSchema, useQuery, request } from './api';
 import { Shell, Brand } from './shell';
 import { Button, Data, Feedback, Field, Loading, PageHeading, useAction, fields } from './ui';
 import { emptySchema } from './schema';
+import { canUsePasskeys, signInWithPasskey } from './passkeys';
 
 const Overview = lazy(() => import('./investigate').then(m => ({ default: m.Overview })));
 const Alerts = lazy(() => import('./investigate').then(m => ({ default: m.Alerts })));
@@ -23,7 +24,7 @@ const EngineDetail = lazy(() => import('./engine').then(m => ({ default: m.Engin
 const Remediation = lazy(() => import('./remediation').then(m => ({ default: m.Remediation })));
 const Destinations = lazy(() => import('./destinations').then(m => ({ default: m.Destinations })));
 
-const challengeSchema = z.object({ csrf: z.string() });
+const challengeSchema = z.object({ csrf: z.string(), passkeys: z.boolean() });
 
 export function App() {
   const { query, refresh } = useQuery('session', sessionSchema);
@@ -61,13 +62,23 @@ export function App() {
 function Login({ onSignedIn }: { onSignedIn: () => void }) {
   const action = useAction();
   const [showCode, setShowCode] = useState(false);
+  const [passkeys, setPasskeys] = useState(false);
   useEffect(() => { document.title = 'Sign in · CrowdSec Cloud'; }, []);
+  useEffect(() => {
+    if (!canUsePasskeys()) return;
+    const controller = new AbortController();
+    void request('login', challengeSchema, { signal: controller.signal }).then(data => setPasskeys(data.passkeys), () => {});
+    return () => controller.abort();
+  }, []);
   function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     const values = fields(event);
+    const submitter = (event.nativeEvent as SubmitEvent).submitter as HTMLButtonElement | null;
+    const mode = submitter?.value;
     void action.run(async () => {
       const challenge = await request('login', challengeSchema);
-      await send('login', challenge.csrf, values, emptySchema);
+      if (mode === 'passwordless' || mode === 'second-factor') await signInWithPasskey(challenge.csrf, mode, values);
+      else await send('login', challenge.csrf, values, emptySchema);
       onSignedIn();
     }, 'Signed in.');
   }
@@ -85,6 +96,10 @@ function Login({ onSignedIn }: { onSignedIn: () => void }) {
           <button className="text-link" type="button" onClick={() => setShowCode(true)}>Use an authenticator code</button>}
         {action.feedback && <Feedback {...action.feedback} />}
         <Button className="primary" disabled={action.pending}>{action.pending ? 'Signing in…' : 'Sign in'}</Button>
+        {passkeys && <>
+          <Button value="passwordless" formNoValidate disabled={action.pending}>Sign in with a passkey</Button>
+          <Button value="second-factor" disabled={action.pending}>Use password and passkey</Button>
+        </>}
       </form>
     </div></section>
   </main>;

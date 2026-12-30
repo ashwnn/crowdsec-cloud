@@ -34,6 +34,7 @@ type api struct {
 	dummyHash    []byte
 	loginLimit   loginThrottle
 	intelligence intelligenceProviders
+	passkeys     *passkeyService
 }
 
 // Handler constructs the compatibility API using the store's persistent signing key.
@@ -84,6 +85,10 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 			return nil, err
 		}
 		a.intelligence, err = newIntelligenceProviders(cfg.Intelligence)
+		if err != nil {
+			return nil, err
+		}
+		a.passkeys, err = newPasskeyService(cfg.PublicURL)
 		if err != nil {
 			return nil, err
 		}
