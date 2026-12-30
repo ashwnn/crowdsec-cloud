@@ -180,6 +180,7 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	feodo := os.Getenv("CROWDSEC_CLOUD_CTI_FEODO") == "true"
+	notifications.SetConsoleURL(base)
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
 		PAPIEnabled:       os.Getenv("CROWDSEC_CLOUD_PAPI") == "true",

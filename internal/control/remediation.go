@@ -83,6 +83,7 @@ type surgeReading struct {
 	Bucket            int64
 	Blocked, Baseline float64
 	Hours             int
+	Test              bool `json:"-"`
 }
 
 func (s *Store) remediationSurge(ctx context.Context, now time.Time) (surgeReading, error) {

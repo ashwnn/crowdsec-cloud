@@ -24,6 +24,15 @@ type NotificationDestinations map[string]notificationDestination
 
 type notificationDestination struct {
 	Kind, URL, Address, From, To, Username, Password string
+	AvatarURL, LogoURL                               string
+	consoleURL                                       *url.URL
+}
+
+func (d NotificationDestinations) SetConsoleURL(base *url.URL) {
+	for id, dest := range d {
+		dest.consoleURL = base
+		d[id] = dest
+	}
 }
 
 func ParseNotificationDestinations(raw string) (NotificationDestinations, error) {
@@ -63,7 +72,7 @@ func (d notificationDestination) valid() bool {
 	case "slack":
 		return host == "hooks.slack.com" && strings.HasPrefix(u.Path, "/services/")
 	case "discord":
-		return host == "discord.com" && strings.HasPrefix(u.Path, "/api/webhooks/")
+		return host == "discord.com" && strings.HasPrefix(u.Path, "/api/webhooks/") && validDiscordImage(d.AvatarURL) && validDiscordImage(d.LogoURL)
 	case "webhook":
 		return true
 	}
@@ -129,7 +138,11 @@ func deliverNotification(ctx context.Context, d notificationDestination, event s
 	case "slack":
 		payload = map[string]string{"text": message}
 	case "discord":
-		payload = map[string]any{"content": message, "allowed_mentions": map[string][]string{"parse": {}}}
+		kind := "remediation.surge"
+		if event.Test {
+			kind, message = "test", "This is a test notification from your CrowdSec Cloud workspace."
+		}
+		payload = discordPayload(d, notificationEvent{Kind: kind, Description: message, At: time.Unix(event.Bucket, 0)})
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {

@@ -224,7 +224,7 @@ Configure named notification destinations using the JSON environment variable
 | Kind | Fields |
 | --- | --- |
 | `slack` | `kind`, `url` (Slack incoming webhook URL) |
-| `discord` | `kind`, `url` (Discord webhook URL) |
+| `discord` | `kind`, `url` (Discord webhook URL); optional `username`, `avatarURL`, and `logoURL` (public HTTPS images) |
 | `webhook` | `kind`, `url` (HTTPS endpoint receiving JSON) |
 | `smtp` | `kind`, `address` (host:465), `from`, `to`, optional `username` and `password` |
 

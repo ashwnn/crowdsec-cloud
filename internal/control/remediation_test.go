@@ -97,7 +97,7 @@ func TestNotificationDestinationAdapters(t *testing.T) {
 					json.NewDecoder(r.Body).Decode(&payload) != nil {
 					t.Fatal("invalid HTTP payload")
 				}
-				key := map[string]string{"slack": "text", "discord": "content", "webhook": "event"}[kind]
+				key := map[string]string{"slack": "text", "discord": "embeds", "webhook": "event"}[kind]
 				if len(key) == 0 || payload[key] == nil {
 					t.Fatalf("missing notification field %q", key)
 				}

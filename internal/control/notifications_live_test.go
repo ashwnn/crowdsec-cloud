@@ -22,7 +22,7 @@ func TestLiveDiscordNotifications(t *testing.T) {
 	defer cancel()
 	now := time.Now()
 	bucket := now.Add(-5 * time.Minute).Truncate(time.Hour).Add(-time.Hour)
-	if sendNotification(ctx, destination, surgeReading{Bucket: bucket.Unix()}) != nil {
+	if sendNotification(ctx, destination, surgeReading{Bucket: now.Unix(), Test: true}) != nil {
 		t.Fatal("Discord test notification failed")
 	}
 	t.Log("Discord test notification accepted (HTTP 2xx)")
