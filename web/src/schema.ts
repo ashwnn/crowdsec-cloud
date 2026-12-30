@@ -5,7 +5,7 @@ export function rows<T extends z.ZodType>(item: T) {
   return z.array(item).nullable().transform(list => list ?? []);
 }
 
-const alert = z.object({ Value: s, Scenario: s, Watcher: s, Reported: s, Exit: b, context: z.record(s, z.array(s)).optional() });
+const alert = z.object({ Value: s, Scenario: s, Watcher: s, Reported: s, Exit: b, ID: s.optional(), context: z.record(s, z.array(s)).optional() });
 const watcher = z.object({ Name: s, DisplayName: s, State: s, Status: s, Reported: s, Age: s, Trend: s, Alerts: n });
 const rank = z.object({ Name: s, Count: n, Width: n });
 const setting = z.object({ Name: s, Detail: s, Date: s });
@@ -31,6 +31,15 @@ export const engineSchema = z.object({ id: s, name: s, state: z.enum(['active', 
   lastSeen: s, tags: rows(s), bans: rows(engineRule), subscriptions: rows(engineRule),
 });
 const facet = z.object({ value: s, count: n });
+const decision = z.object({ origin: s, scope: s, value: s, type: s, duration: s, scenario: s });
+export const alertDetailSchema = z.object({ id: s, machine: s, version: s, value: s, scenario: s, country: s, asn: n, received: s,
+  evidence: z.object({ scenario_hash: s.optional(), scenario_version: s.optional(), scenario_trust: s.optional(), kind: s.optional(),
+    created_at: s.optional(), start_at: s.optional(), stop_at: s.optional(), simulated: b.optional(), events_count: n.optional(),
+    capacity: n.optional(), leakspeed: s.optional(), decisions: rows(decision).optional(), IP: s.optional(), Range: s.optional(),
+    Scope: s.optional(), ASName: s.optional(), labels: z.record(s, s).optional() }),
+  context: z.record(s, z.array(s)), related: rows(alert),
+});
+export const scenarioDetailSchema = z.object({ trend: rows(z.object({ timestamp: n, count: n })), sources: rows(facet), engines: rows(facet) });
 export const alertsSchema = z.object({ alerts: rows(alert), page: n, hasNext: b,
   facets: z.object({ scenario: rows(facet), machine: rows(facet) }) });
 export const alertIPSchema = alertsSchema.extend({ ip: s, feeds: rows(s), torExit: b, decisions: rows(policy) });

@@ -248,6 +248,14 @@ CREATE TABLE papi_revision (
 	stamp INTEGER NOT NULL
 );
 INSERT INTO papi_revision VALUES (1, 0);
+`, `
+CREATE TABLE signal_evidence (
+	machine TEXT NOT NULL,
+	id TEXT NOT NULL,
+	fields TEXT NOT NULL,
+	PRIMARY KEY (machine, id),
+	FOREIGN KEY (machine, id) REFERENCES signals(machine, id) ON DELETE CASCADE
+);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

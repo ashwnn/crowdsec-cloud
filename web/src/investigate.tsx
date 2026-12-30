@@ -89,6 +89,9 @@ export function Alerts() {
         <Field label="Source IP or range" name="source" defaultValue={params.get('source') ?? ''} spellCheck={false} />
         <Facet name="scenario" label="Scenario" values={data.facets.scenario} selected={params.get('scenario') ?? ''} />
         <Facet name="watcher" label="Engine" values={data.facets.machine} selected={params.get('watcher') ?? ''} />
+        <label className="field">Sort<select name="sort" defaultValue={params.get('sort') ?? 'recent'}>
+          <option value="recent">Newest first</option><option value="oldest">Oldest first</option><option value="scenario">Scenario</option>
+        </select></label>
         <Button><Filter size={15} aria-hidden="true" />Filter</Button>
         <Button type="button" onClick={() => setParams(preserveRange(params))}>Clear</Button>
       </form>
@@ -162,16 +165,28 @@ function IPIntelligence({ ip }: { ip: string }) {
 
 function AlertTable({ alerts }: { alerts: Alert[] }) {
   const [params] = useSearchParams();
-  const includeContext = alerts.some(alert => alert.context);
+  const [hidden, setHidden] = useState<string[]>([]);
+  const includeContext = alerts.some(alert => alert.context) && !hidden.includes('Context');
   if (!alerts.length) return <Empty>No matching alerts. Try a different filter or time range.</Empty>;
-  const columns = ['Source', 'Scenario', 'Engine', 'Received (UTC)'];
+  const optional = ['Scenario', 'Engine', 'Received (UTC)', ...(alerts.some(alert => alert.context) ? ['Context'] : [])];
+  const columns = ['Source', ...optional.filter(column => column !== 'Context' && !hidden.includes(column))];
   if (includeContext) columns.push('Context');
-  return <Table columns={columns}>{alerts.map((alert, index) => <tr key={alert.Value + alert.Reported + index}>
+  columns.push('Details');
+  return <><details className="section-foot"><summary>Columns</summary><div className="tool-row">
+    {optional.map(column => <label key={column}><input type="checkbox" checked={!hidden.includes(column)} onChange={event => {
+      const checked = event.currentTarget.checked;
+      setHidden(current => checked ? current.filter(item => item !== column) : [...current, column]);
+    }} /> {column}</label>)}
+  </div></details><Table columns={columns}>{alerts.map((alert, index) => <tr key={alert.Value + alert.Reported + index}>
     <td>{alert.Value.includes('/') ? <code>{alert.Value}</code> : <Link className="text-link" to={{ pathname: '/alerts/ip/' + encodeURIComponent(alert.Value), search: preserveRange(params).toString() }}><code>{alert.Value}</code></Link>}
       {alert.Exit && <span className="pill">Tor exit</span>}</td>
-    <td>{alert.Scenario}</td><td>{alert.Watcher}</td><td className="muted">{alert.Reported}</td>
+    {!hidden.includes('Scenario') && <td><Link className="text-link" to={{ pathname: '/alerts/scenario',
+      search: new URLSearchParams([...preserveRange(params), ['scenario', alert.Scenario]]).toString() }}>{alert.Scenario}</Link></td>}
+    {!hidden.includes('Engine') && <td>{alert.Watcher}</td>}{!hidden.includes('Received (UTC)') && <td className="muted">{alert.Reported}</td>}
     {includeContext && <td>{Object.entries(alert.context ?? {}).map(([key, values]) => <div key={key}>{key}: {values.join(', ')}</div>)}</td>}
-  </tr>)}</Table>;
+    <td>{alert.ID && <Link className="text-link" to={{ pathname: '/alerts/detail',
+      search: new URLSearchParams([...preserveRange(params), ['machine', alert.Watcher], ['id', alert.ID]]).toString() }}>View alert</Link>}</td>
+  </tr>)}</Table></>;
 }
 
 export function TopologyPage() {

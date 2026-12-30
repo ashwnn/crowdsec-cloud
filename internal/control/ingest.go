@@ -14,6 +14,7 @@ import (
 )
 
 type signal struct {
+	signalEvidence
 	UUID     string `json:"uuid"`
 	Scenario string `json:"scenario"`
 	StartAt  string `json:"start_at"`
@@ -23,6 +24,8 @@ type signal struct {
 		Value string `json:"value"`
 	} `json:"context"`
 	Source struct {
+		Scope   string `json:"scope"`
+		ASName  string `json:"as_name"`
 		IP      string `json:"ip"`
 		Range   string `json:"range"`
 		Value   string `json:"value"`
@@ -102,6 +105,9 @@ func (s *Store) saveSignals(ctx context.Context, machine string, batch []signal,
 				return 0, err
 			}
 			if err := saveSignalContext(ctx, tx, machine, alert, value, contextKeys); err != nil {
+				return 0, err
+			}
+			if err := saveSignalEvidence(ctx, tx, machine, alert, value); err != nil {
 				return 0, err
 			}
 		}

@@ -11,6 +11,8 @@ import { emptySchema } from './schema';
 const Overview = lazy(() => import('./investigate').then(m => ({ default: m.Overview })));
 const Alerts = lazy(() => import('./investigate').then(m => ({ default: m.Alerts })));
 const AlertIP = lazy(() => import('./investigate').then(m => ({ default: m.AlertIP })));
+const AlertDetail = lazy(() => import('./alert-detail').then(m => ({ default: m.AlertDetail })));
+const ScenarioDetail = lazy(() => import('./alert-detail').then(m => ({ default: m.ScenarioDetail })));
 const TopologyPage = lazy(() => import('./investigate').then(m => ({ default: m.TopologyPage })));
 const Fleet = lazy(() => import('./operations').then(m => ({ default: m.Fleet })));
 const Policies = lazy(() => import('./operations').then(m => ({ default: m.Policies })));
@@ -38,6 +40,8 @@ export function App() {
       <Route path="login" element={<Navigate to="/" replace />} />
       <Route path="alerts" element={<Alerts />} />
       <Route path="alerts/ip/:ip" element={<AlertIP />} />
+      <Route path="alerts/detail" element={<AlertDetail />} />
+      <Route path="alerts/scenario" element={<ScenarioDetail />} />
       <Route path="fleet" element={<Fleet session={session} />} />
       <Route path="fleet/:id" element={<EngineDetail session={session} />} />
       <Route path="decisions" element={<Policies page="decisions" session={session} />} />

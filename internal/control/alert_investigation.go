@@ -72,12 +72,23 @@ type alertFilter struct {
 	tr                        consoleRange
 	source, scenario, watcher string
 	page                      int
+	order                     string
 }
 
 func parseAlertFilter(r *http.Request, now time.Time) (alertFilter, bool) {
 	tr, ok := consoleTimeRange(r, now)
 	q := r.URL.Query()
 	f := alertFilter{tr: tr, source: strings.TrimSpace(q.Get("source")), scenario: q.Get("scenario"), watcher: q.Get("watcher"), page: 1}
+	switch q.Get("sort") {
+	case "", "recent":
+		f.order = "received_at DESC"
+	case "oldest":
+		f.order = "received_at ASC"
+	case "scenario":
+		f.order = "scenario ASC, received_at DESC"
+	default:
+		return f, false
+	}
 	if raw := q.Get("page"); raw != "" {
 		p, err := strconv.Atoi(raw)
 		if err != nil || p < 1 || p > 100000 {
@@ -97,20 +108,21 @@ const alertWhere = ` WHERE received_at >= ? AND received_at < ?
 
 type investigatedAlert struct {
 	recentAlert
+	ID      string
 	Context map[string][]string `json:"context,omitempty"`
 }
 
 func (s *Store) investigateAlerts(ctx context.Context, now time.Time, f alertFilter, limit, offset int) ([]investigatedAlert, error) {
-	return consoleRows(ctx, s.db, `SELECT value, scenario, machine, received_at,
+	return consoleRows(ctx, s.db, `SELECT value, scenario, machine, id, received_at,
 		EXISTS(SELECT 1 FROM feed_entries WHERE feed = 'tor-exits' AND value = signals.value AND expires_at > ?)
 		AND NOT EXISTS(SELECT 1 FROM feed_preferences WHERE source = 'tor-exits' AND enabled = 0),
 		COALESCE((SELECT fields FROM signal_context WHERE machine = signals.machine AND signal_id = signals.id), '{}')
-		FROM signals`+alertWhere+` ORDER BY received_at DESC, machine, id LIMIT ? OFFSET ?`,
+		FROM signals`+alertWhere+` ORDER BY `+f.order+`, machine, id LIMIT ? OFFSET ?`,
 		func(row *sql.Rows) (investigatedAlert, error) {
 			var item investigatedAlert
 			var raw string
 			var stamp int64
-			err := row.Scan(&item.Value, &item.Scenario, &item.Watcher, &stamp, &item.Exit, &raw)
+			err := row.Scan(&item.Value, &item.Scenario, &item.Watcher, &item.ID, &stamp, &item.Exit, &raw)
 			item.Reported = consoleDate(stamp)
 			if err == nil {
 				err = json.Unmarshal([]byte(raw), &item.Context)
