@@ -28,7 +28,7 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: crowdsec-cloud serve | provision | policy | refresh-feed")
+		return errors.New("usage: crowdsec-cloud serve | provision | policy | refresh-feed | healthcheck")
 	}
 	switch args[0] {
 	case "serve":
@@ -39,9 +39,31 @@ func run(ctx context.Context, args []string) error {
 		return policy(ctx, args[1:])
 	case "refresh-feed":
 		return refreshFeed(ctx, args[1:])
+	case "healthcheck":
+		return healthcheck(ctx, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}
+}
+
+func healthcheck(ctx context.Context, args []string) error {
+	if len(args) > 0 {
+		return errors.New("healthcheck does not accept arguments")
+	}
+	req, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://127.0.0.1:8080/healthz", nil)
+	if err != nil {
+		return err
+	}
+	client := &http.Client{Timeout: 3 * time.Second}
+	res, err := client.Do(req)
+	if err != nil {
+		return err
+	}
+	defer res.Body.Close()
+	if res.StatusCode != http.StatusOK {
+		return errors.New("health endpoint unavailable")
+	}
+	return nil
 }
 
 func provision(ctx context.Context, args []string) error {

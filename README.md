@@ -5,18 +5,59 @@ This project does not replace the CrowdSec Security Engine, LAPI, or bouncers.
 An unmodified engine can use the private CAPI while bouncers keep using its LAPI.
 The deployment is a single trust domain; do not expose watcher registration to the public internet.
 
-## Provision an engine
+## Homelab quickstart
+
+Docker Compose v2 builds from the checkout. Before the first start, create a
+local `.env` (mode 0600) with a unique admin password of 16–72 bytes:
+
+```dotenv
+CROWDSEC_CLOUD_CONSOLE_PASSWORD='replace-with-a-long-unique-password'
+```
 
 ```sh
-go build ./cmd/crowdsec-cloud
+docker compose up -d
+docker compose ps
+```
+
+Visit `http://127.0.0.1:8080/console/` and sign in as `admin`. The bootstrap
+password is only read to create the first administrator. After verifying sign-in,
+remove it from `.env` and recreate the container with `docker compose up -d`.
+Changing the environment does not reset the account. Back up the `state` volume;
+`docker compose down -v` deletes it.
+
+### Public HTTPS
+
+Leave the Docker port bound to loopback. Set
+`CROWDSEC_CLOUD_PUBLIC_URL=https://crowdsec.example.net/` in `.env` and point
+your existing HTTPS reverse proxy at `127.0.0.1:8080`. For Caddy running on
+the same host with public DNS and TLS access:
+
+```caddyfile
+crowdsec.example.net {
+    header Strict-Transport-Security "max-age=31536000"
+    reverse_proxy 127.0.0.1:8080
+}
+```
+
+Do not publish the cleartext backend on a LAN or the internet. A proxy in
+Docker must be able to reach the backend through a private Docker network,
+not via a public port. The public origin must match the browser address and
+is also used for watcher list downloads. Do not log list URL query strings.
+The login limiter trusts only the immediate TCP peer, not forwarded
+addresses; behind a proxy, use a per-client limit at the proxy as well.
+
+## Connect an existing engine
+
+```sh
 umask 077
-./crowdsec-cloud provision --machine edge-01 --public-url https://capi.example.internal/ > online_api_credentials.yaml
-./crowdsec-cloud serve --listen :8443 --public-url https://capi.example.internal/ --tls-cert server.crt --tls-key server.key
+docker compose exec -T cloud crowdsec-cloud provision --machine edge-01 \
+  --public-url https://crowdsec.example.net/ > online_api_credentials.yaml
 ```
 
 Place the generated YAML at the engine's `api.server.online_client.credentials_path`.
 Ensure the public origin actually routes to the configured listener, and install the CA
-in the engine's trust store. Upstream `cscli capi register` targets the hosted API;
+in the engine's OS or container trust store if using a private CA. Restart the
+engine. Bouncers still point at the engine's LAPI. Upstream `cscli capi register` targets the hosted API;
 use the provisioning command above. HTTP registration is disabled unless
 `CROWDSEC_CLOUD_REGISTRATION_TOKEN` is set and supplied as a bearer token.
 The SQLite file contains sensitive state and must be backed up and protected.
@@ -69,25 +110,19 @@ redistributing the data. The [Tor exit list](https://check.torproject.org/torbul
 expires after 24 hours and labels IPs without increasing their score or blocking
 them.
 
-## Console and Compose
+## Console accounts and automation
 
-Set `CROWDSEC_CLOUD_CONSOLE_PASSWORD` to a strong, unique secret before
-starting the server. Open `/console/` and sign in as `admin`. The console is
-disabled without this secret. It shows recent alerts and watcher status based
-on the latest metrics receipt (stale after 90 minutes).
+Admin accounts manage users and tokens in **Settings**. Viewer accounts can
+read the operational views but cannot change settings. Password changes
+invalidate that user's sessions and automation tokens. Tokens are displayed
+once and expire after 30 days. Pass them as `Authorization: Bearer …` to
+`GET /api/v1/automation/status` for aggregate watcher and signal counts; they
+cannot authenticate to CAPI or the browser console.
 
-```sh
-docker compose up -d --build
-umask 077
-docker compose exec -T cloud crowdsec-cloud provision --machine edge-01 \
-  --public-url https://capi.example.internal/ > online_api_credentials.yaml
-```
-
-Compose publishes only to 127.0.0.1. For remote watchers or browser access,
-terminate HTTPS in a trusted reverse proxy and set `CROWDSEC_CLOUD_PUBLIC_URL`
-to its HTTPS origin so list URLs point to the proxy. Keep the cleartext
-backend private and back up the Compose `state` volume. Prefix the policy and
-feed commands above with `docker compose exec -T cloud` when using Compose.
+Use `docker compose exec -T cloud crowdsec-cloud` for the policy and feed
+commands above. Outside Compose, `serve` also supports direct TLS with
+`--tls-cert` and `--tls-key`, and `--console` keeps the console enabled after
+the bootstrap password has been removed.
 
 ## Stock CrowdSec interoperability test
 
