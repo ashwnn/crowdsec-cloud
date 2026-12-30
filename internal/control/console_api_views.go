@@ -1,0 +1,144 @@
+package control
+
+import (
+	"errors"
+	"net/http"
+	"strings"
+)
+
+func (a *api) consoleAPIPage(page string) func(http.ResponseWriter, *http.Request, consoleIdentity) {
+	return func(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
+		view := page
+		switch page {
+		case "overview":
+			view = ""
+		case "feeds":
+			view = "blocklists"
+		}
+		d, err := a.store.loadConsolePage(r, identity, view)
+		if err != nil {
+			failure(w, err)
+			return
+		}
+		data := make(map[string]any)
+		switch page {
+		case "overview":
+			data["stats"], data["watchers"], data["alerts"] = d.Stats, d.Watchers, d.Alerts
+		case "fleet":
+			a.consoleFleetConfig(&d)
+			data["watchers"], data["agentConfigured"] = d.Watchers, d.AgentConfigured
+			data["agentCA"], data["agentLoopback"] = d.AgentCA, d.AgentLoopback
+		case "alerts":
+			data["alerts"] = d.Alerts
+		case "decisions", "allowlists":
+			data["policies"] = d.Policies
+		case "feeds":
+			data["feeds"], data["entries"] = d.Feeds, d.FeedEntries
+		case "topology":
+			data["topology"] = d.Topology
+		}
+		reply(w, http.StatusOK, data)
+	}
+}
+
+func (a *api) consoleAPIPolicy(page string) func(http.ResponseWriter, *http.Request, consoleIdentity) {
+	return func(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
+		values, ok := consoleJSONValues(w, r)
+		if !ok {
+			return
+		}
+		var err error
+		if page == "feeds" {
+			err = a.store.updateConsoleFeed(r.Context(), identity.Name, values)
+		} else {
+			err = a.store.updateConsolePolicy(r.Context(), identity.Name, page, values)
+		}
+		if err != nil {
+			replyError(w, http.StatusBadRequest, "no changes saved; check the values or try again")
+			return
+		}
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func (a *api) consoleAPIAgent(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
+	if a.config.PublicURL == nil {
+		replyError(w, http.StatusBadRequest, "set the public URL before adding an agent")
+		return
+	}
+	values, ok := consoleJSONValues(w, r)
+	if !ok {
+		return
+	}
+	id := strings.TrimSpace(values.Get("machine"))
+	password, err := a.store.provision(r.Context(), id, identity.Name)
+	switch {
+	case errors.Is(err, errInvalidCredentials):
+		replyError(w, http.StatusBadRequest, "invalid agent name")
+	case errors.Is(err, errMachineExists):
+		replyError(w, http.StatusConflict, "an agent with that name already exists")
+	case err != nil:
+		failure(w, err)
+	default:
+		reply(w, http.StatusCreated, map[string]string{"credentials": OnlineCredentials(a.config.PublicURL, id, password)})
+	}
+}
+
+func (a *api) consoleAPISettings(w http.ResponseWriter, r *http.Request, _ consoleIdentity) {
+	settings, err := a.store.loadConsoleSettings(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, settings)
+}
+
+func (a *api) consoleAPIChangeSettings(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
+	values, ok := consoleJSONValues(w, r)
+	if !ok {
+		return
+	}
+	result, err := a.store.updateConsoleSettings(r.Context(), identity.Name, values)
+	switch {
+	case errors.Is(err, errLastConsoleAdmin):
+		replyError(w, http.StatusConflict, errLastConsoleAdmin.Error())
+	case err != nil:
+		replyError(w, http.StatusBadRequest, "no changes saved; check the submitted values")
+	default:
+		if result.SignInRequired {
+			a.setConsoleCookie(w, "session", "", -1)
+		}
+		reply(w, http.StatusOK, result)
+	}
+}
+
+func (a *api) consoleAPITOTP(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
+	enabled, err := a.store.consoleTOTPEnabled(r.Context(), identity.Name)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]bool{"enabled": enabled})
+}
+
+func (a *api) consoleAPIChangeTOTP(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
+	values, ok := consoleJSONValues(w, r)
+	if !ok {
+		return
+	}
+	enabled, err := a.store.consoleTOTPEnabled(r.Context(), identity.Name)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if values.Get("operation") == "start" && !enabled {
+		reply(w, http.StatusOK, map[string]string{"seed": newConsoleTOTPSeed()})
+		return
+	}
+	if err := a.changeConsoleTOTP(r.Context(), identity.Name, enabled, values); err != nil {
+		replyError(w, http.StatusBadRequest, "no changes saved; check your password and authenticator code")
+		return
+	}
+	a.setConsoleCookie(w, "session", "", -1)
+	reply(w, http.StatusOK, map[string]bool{"signInRequired": true})
+}

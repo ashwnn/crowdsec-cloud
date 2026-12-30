@@ -15,6 +15,7 @@ import (
 	"errors"
 	"fmt"
 	"net/http"
+	"net/url"
 	"time"
 
 	"golang.org/x/crypto/bcrypt"
@@ -25,11 +26,12 @@ var totpEncoding = base32.StdEncoding.WithPadding(base32.NoPadding)
 func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
 	ctx := r.Context()
 	data := consoleData{Page: "security", Title: "Account security", Identity: identity}
-	err := a.store.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM console_totp WHERE username = ?)", identity.Name).Scan(&data.TOTPEnabled)
+	enabled, err := a.store.consoleTOTPEnabled(ctx, identity.Name)
 	if err != nil {
 		failure(w, err)
 		return
 	}
+	data.TOTPEnabled = enabled
 	if r.Method == http.MethodGet {
 		data.Notice = a.takeConsoleNotice(w, r)
 		a.renderConsole(w, data, http.StatusOK)
@@ -37,14 +39,12 @@ func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity c
 	}
 	operation := r.PostForm.Get("operation")
 	if operation == "start" && !data.TOTPEnabled {
-		var seed [20]byte
-		rand.Read(seed[:])
-		data.TOTPSeed = totpEncoding.EncodeToString(seed[:])
+		data.TOTPSeed = newConsoleTOTPSeed()
 		data.Notice = "Setup key created. Enter the code from your authenticator to finish."
 		a.renderConsole(w, data, http.StatusOK)
 		return
 	}
-	err = a.changeConsoleTOTP(r, identity.Name, data.TOTPEnabled)
+	err = a.changeConsoleTOTP(ctx, identity.Name, enabled, r.PostForm)
 	if err != nil {
 		if raw := r.PostForm.Get("seed"); operation == "enable" && !data.TOTPEnabled {
 			if seed, decodeErr := totpEncoding.DecodeString(raw); decodeErr == nil && len(seed) == 20 {
@@ -59,8 +59,19 @@ func (a *api) consoleSecurity(w http.ResponseWriter, r *http.Request, identity c
 	a.consoleRedirect(w, r, "/console/login", "security-updated")
 }
 
-func (a *api) changeConsoleTOTP(r *http.Request, name string, enabled bool) error {
-	ctx, form := r.Context(), r.PostForm
+func (s *Store) consoleTOTPEnabled(ctx context.Context, name string) (bool, error) {
+	var enabled bool
+	err := s.db.QueryRowContext(ctx, "SELECT EXISTS(SELECT 1 FROM console_totp WHERE username = ?)", name).Scan(&enabled)
+	return enabled, err
+}
+
+func newConsoleTOTPSeed() string {
+	var seed [20]byte
+	rand.Read(seed[:])
+	return totpEncoding.EncodeToString(seed[:])
+}
+
+func (a *api) changeConsoleTOTP(ctx context.Context, name string, enabled bool, form url.Values) error {
 	var hash []byte
 	if err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", name).Scan(&hash); err != nil {
 		return err

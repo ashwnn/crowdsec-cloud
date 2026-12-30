@@ -130,30 +130,14 @@ func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity 
 	var err error
 	notice := "feed-updated"
 	if page == "blocklists" {
-		err = a.store.updateConsoleFeed(r, identity.Name)
+		err = a.store.updateConsoleFeed(r.Context(), identity.Name, r.PostForm)
 	} else {
-		action := "ban"
-		if page == "allowlists" {
-			action = "allow"
-		}
-		now := time.Now()
-		form := r.PostForm
-		switch form.Get("operation") {
-		case "remove":
+		if r.PostForm.Get("operation") == "remove" {
 			notice = "policy-removed"
-			err = a.store.changePolicy(r.Context(), identity.Name, action, form.Get("value"), "Removed in console", now.Unix(), 0, true)
-		case "save":
+		} else {
 			notice = "policy-saved"
-			var ttl time.Duration
-			ttl, err = time.ParseDuration(form.Get("duration"))
-			if err == nil && ttl >= time.Minute && ttl <= 365*24*time.Hour {
-				err = a.store.changePolicy(r.Context(), identity.Name, action, form.Get("value"), form.Get("reason"), now.Unix(), now.Add(ttl).Unix(), false)
-			} else {
-				err = errors.New("invalid duration")
-			}
-		default:
-			err = errors.New("invalid operation")
 		}
+		err = a.store.updateConsolePolicy(r.Context(), identity.Name, page, r.PostForm)
 	}
 	if err == nil {
 		a.consoleRedirect(w, r, r.URL.RequestURI(), notice)
@@ -168,8 +152,27 @@ func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity 
 	a.renderConsole(w, data, http.StatusBadRequest)
 }
 
-func (s *Store) updateConsoleFeed(r *http.Request, actor string) error {
-	ctx, form := r.Context(), r.PostForm
+func (s *Store) updateConsolePolicy(ctx context.Context, actor, page string, form url.Values) error {
+	action := "ban"
+	if page == "allowlists" {
+		action = "allow"
+	}
+	now := time.Now()
+	switch form.Get("operation") {
+	case "remove":
+		return s.changePolicy(ctx, actor, action, form.Get("value"), "Removed in console", now.Unix(), 0, true)
+	case "save":
+		ttl, err := time.ParseDuration(form.Get("duration"))
+		if err != nil || ttl < time.Minute || ttl > 365*24*time.Hour {
+			return errors.New("invalid duration")
+		}
+		return s.changePolicy(ctx, actor, action, form.Get("value"), form.Get("reason"), now.Unix(), now.Add(ttl).Unix(), false)
+	default:
+		return errors.New("invalid operation")
+	}
+}
+
+func (s *Store) updateConsoleFeed(ctx context.Context, actor string, form url.Values) error {
 	source := form.Get("source")
 	builtin := source == "spamhaus-drop" || source == "tor-exits"
 	switch form.Get("operation") {

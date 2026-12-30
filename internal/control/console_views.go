@@ -27,7 +27,10 @@ var consoleTitles = map[string]string{
 }
 
 func (s *Store) loadConsole(r *http.Request, identity consoleIdentity) (consoleData, error) {
-	page := strings.TrimPrefix(r.URL.Path, "/console/")
+	return s.loadConsolePage(r, identity, strings.TrimPrefix(r.URL.Path, "/console/"))
+}
+
+func (s *Store) loadConsolePage(r *http.Request, identity consoleIdentity, page string) (consoleData, error) {
 	q := r.URL.Query()
 	d := consoleData{Page: page, Title: consoleTitles[page], Identity: identity,
 		Filter: q.Get("scenario"), Watcher: q.Get("watcher"), Source: q.Get("source")}

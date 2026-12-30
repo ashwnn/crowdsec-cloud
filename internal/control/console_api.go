@@ -5,6 +5,7 @@ import (
 	"errors"
 	"mime"
 	"net/http"
+	"net/url"
 )
 
 func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
@@ -12,6 +13,18 @@ func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/console/login", a.consoleAPISignIn)
 	mux.HandleFunc("GET /api/console/session", a.consoleAPIAccess(false, a.consoleAPIIdentity))
 	mux.HandleFunc("POST /api/console/logout", a.consoleAPIAccess(false, a.consoleAPISignOut))
+	for _, page := range []string{"overview", "fleet", "alerts", "decisions", "allowlists", "feeds", "topology"} {
+		mux.HandleFunc("GET /api/console/"+page, a.consoleAPIAccess(false, a.consoleAPIPage(page)))
+	}
+	for _, page := range []string{"decisions", "allowlists", "feeds"} {
+		mux.HandleFunc("POST /api/console/"+page, a.consoleAPIAccess(true, a.consoleAPIPolicy(page)))
+	}
+	mux.HandleFunc("POST /api/console/fleet", a.consoleAPIAccess(true, a.consoleAPIAgent))
+	mux.HandleFunc("GET /api/console/fleet/ca.crt", a.consoleAPIAccess(true, a.consoleAgentCA))
+	mux.HandleFunc("GET /api/console/settings", a.consoleAPIAccess(true, a.consoleAPISettings))
+	mux.HandleFunc("POST /api/console/settings", a.consoleAPIAccess(true, a.consoleAPIChangeSettings))
+	mux.HandleFunc("GET /api/console/totp", a.consoleAPIAccess(false, a.consoleAPITOTP))
+	mux.HandleFunc("POST /api/console/totp", a.consoleAPIAccess(false, a.consoleAPIChangeTOTP))
 }
 
 func (a *api) consoleAPIChallenge(w http.ResponseWriter, _ *http.Request) {
@@ -36,19 +49,14 @@ func (a *api) consoleAPISignIn(w http.ResponseWriter, r *http.Request) {
 		Password string `json:"password"`
 		Code     string `json:"code"`
 	}
-	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
-	if err != nil || mediaType != "application/json" {
-		replyError(w, http.StatusUnsupportedMediaType, "expected application/json")
-		return
-	}
-	if !readJSON(w, r, &credentials, 8192) {
+	if !readConsoleJSON(w, r, &credentials) {
 		return
 	}
 	if a.consoleLoginLimited(w, r) {
 		replyError(w, http.StatusTooManyRequests, "too many sign-in attempts")
 		return
 	}
-	err = a.startConsoleSession(w, r.Context(), credentials.Username, credentials.Password, credentials.Code)
+	err := a.startConsoleSession(w, r.Context(), credentials.Username, credentials.Password, credentials.Code)
 	switch {
 	case errors.Is(err, sql.ErrNoRows):
 		replyError(w, http.StatusUnauthorized, "invalid credentials or authenticator code")
@@ -57,6 +65,27 @@ func (a *api) consoleAPISignIn(w http.ResponseWriter, r *http.Request) {
 	default:
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+func readConsoleJSON(w http.ResponseWriter, r *http.Request, dst any) bool {
+	mediaType, _, err := mime.ParseMediaType(r.Header.Get("Content-Type"))
+	if err != nil || mediaType != "application/json" {
+		replyError(w, http.StatusUnsupportedMediaType, "expected application/json")
+		return false
+	}
+	return readJSON(w, r, dst, 8192)
+}
+
+func consoleJSONValues(w http.ResponseWriter, r *http.Request) (url.Values, bool) {
+	var fields map[string]string
+	if !readConsoleJSON(w, r, &fields) {
+		return nil, false
+	}
+	values := make(url.Values, len(fields))
+	for key, value := range fields {
+		values.Set(key, value)
+	}
+	return values, true
 }
 
 func (a *api) consoleAPIAccess(admin bool, next func(http.ResponseWriter, *http.Request, consoleIdentity)) http.HandlerFunc {
