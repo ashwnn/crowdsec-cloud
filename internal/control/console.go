@@ -16,10 +16,15 @@ var consoleHTML string
 //go:embed console.css
 var consoleCSS string
 
+//go:embed console_theme.js
+var consoleTheme string
+
 var consolePage = template.Must(template.New("console").Parse(consoleHTML))
 
 type watcherStatus struct {
 	Name, Status, Reported string
+	Age, Trend             string
+	Alerts                 int
 }
 
 type recentAlert struct {
@@ -35,7 +40,8 @@ type consoleData struct {
 	Stats                                         overviewStats
 	Policies                                      []policyRow
 	Feeds                                         []feedRow
-	Entries                                       []settingsRow
+	FeedEntries                                   feedEntryPage
+	Topology                                      topologyGraph
 	Token                                         string
 	TOTPSeed                                      string
 	TOTPEnabled                                   bool
@@ -67,23 +73,35 @@ func serveConsoleCSS(w http.ResponseWriter, _ *http.Request) {
 	_, _ = w.Write([]byte(consoleCSS))
 }
 
-func (s *Store) consoleWatchers(ctx context.Context, now time.Time) ([]watcherStatus, error) {
+func serveConsoleTheme(w http.ResponseWriter, _ *http.Request) {
+	w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	_, _ = w.Write([]byte(consoleTheme))
+}
+
+func (s *Store) consoleWatchers(ctx context.Context, now time.Time, limit int) ([]watcherStatus, error) {
 	return consoleRows(ctx, s.db, `SELECT m.id, COALESCE(MAX(r.received_at), 0) AS seen
 		FROM machines m LEFT JOIN metrics r ON r.machine = m.id
-		GROUP BY m.id ORDER BY seen DESC, m.id LIMIT 100`, func(row *sql.Rows) (watcherStatus, error) {
+		GROUP BY m.id ORDER BY seen DESC, m.id LIMIT ?`, func(row *sql.Rows) (watcherStatus, error) {
 		var item watcherStatus
 		var seen int64
 		err := row.Scan(&item.Name, &seen)
 		item.Status = "Awaiting metrics"
+		item.Age = "unknown"
 		if seen != 0 {
 			item.Reported = consoleDate(seen)
 			item.Status = "Reporting"
+			item.Age = "fresh"
+			if now.Sub(time.Unix(seen, 0)) > 30*time.Minute {
+				item.Age = "aging"
+			}
 			if now.Sub(time.Unix(seen, 0)) > 90*time.Minute {
 				item.Status = "Metrics stale"
+				item.Age = "stale"
 			}
 		}
 		return item, err
-	})
+	}, limit)
 }
 
 func (s *Store) consoleAlerts(ctx context.Context, now time.Time, scenario, watcher, source string) ([]recentAlert, error) {

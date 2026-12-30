@@ -6,6 +6,8 @@ import (
 	"encoding/json"
 	"errors"
 	"net/http"
+	"net/url"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -15,9 +17,15 @@ type policyRow struct {
 	Manual                bool
 }
 type feedRow struct {
-	ID, Name, Description, Terms, Refreshed string
-	Count                                   int
-	Enabled, Builtin                        bool
+	ID, Name, Description, Terms, Refreshed, Provenance, Trend string
+	Count                                                      int
+	Enabled, Builtin                                           bool
+}
+
+type feedEntryPage struct {
+	Feed, Search           string
+	Previous, Next, Number int
+	Entries                []settingsRow
 }
 
 func (s *Store) consolePolicies(ctx context.Context, page string, now time.Time) ([]policyRow, error) {
@@ -41,16 +49,31 @@ func (s *Store) consolePolicies(ctx context.Context, page string, now time.Time)
 	}, args...)
 }
 
-func (s *Store) consoleFeeds(ctx context.Context, selected string, now time.Time) ([]feedRow, []settingsRow, error) {
-	rows, err := consoleRows(ctx, s.db, `WITH sources AS (
+func (s *Store) consoleFeeds(ctx context.Context, now time.Time) ([]feedRow, error) {
+	return consoleRows(ctx, s.db, `WITH sources AS (
 		SELECT 'spamhaus-drop' AS source UNION SELECT 'tor-exits' UNION SELECT source FROM feed_snapshots)
 		SELECT s.source, COALESCE(p.enabled, EXISTS(SELECT 1 FROM feed_entries WHERE feed = s.source AND expires_at > ?)),
-			COALESCE(f.fetched_at, 0), (SELECT COUNT(*) FROM feed_entries WHERE feed = s.source AND expires_at > ?)
+			COALESCE(f.fetched_at, 0), (SELECT COUNT(*) FROM feed_entries WHERE feed = s.source AND expires_at > ?),
+			COALESCE((SELECT group_concat(size ORDER BY day) FROM feed_size_history WHERE source = s.source AND day >= ?), '')
 		FROM sources s LEFT JOIN feed_preferences p ON p.source = s.source
 		LEFT JOIN feed_snapshots f ON f.source = s.source ORDER BY s.source LIMIT 100`, func(row *sql.Rows) (feedRow, error) {
 		var f feedRow
 		var stamp int64
-		err := row.Scan(&f.ID, &f.Enabled, &stamp, &f.Count)
+		var sizes string
+		err := row.Scan(&f.ID, &f.Enabled, &stamp, &f.Count, &sizes)
+		if sizes != "" {
+			var values []int
+			for _, size := range strings.Split(sizes, ",") {
+				value, err := strconv.Atoi(size)
+				if err != nil {
+					return f, err
+				}
+				values = append(values, value)
+			}
+			if len(values) >= 2 {
+				f.Trend = sparkPoints(values, 120, 30)
+			}
+		}
 		f.Refreshed = "Never imported"
 		if stamp != 0 {
 			f.Refreshed = consoleDate(stamp)
@@ -59,28 +82,47 @@ func (s *Store) consoleFeeds(ctx context.Context, selected string, now time.Time
 		case "spamhaus-drop":
 			f.Name, f.Description = "Spamhaus DROP", "IPv4 and IPv6 ranges · © The Spamhaus Project SLU"
 			f.Terms = "https://www.spamhaus.org/drop/terms/"
+			f.Provenance = "Spamhaus DROP terms"
 			f.Builtin = true
 		case "tor-exits":
 			f.Name, f.Description = "Tor exits", "Tor Project · exit-node labels only; never distributed as bans"
 			f.Terms = "https://check.torproject.org/torbulkexitlist"
+			f.Provenance = "Tor Project source"
 			f.Builtin = true
 		default:
 			f.Name, f.Description = strings.TrimPrefix(f.ID, "local."), "Locally maintained · 7-day snapshot"
+			f.Provenance = "Local snapshot"
 		}
 		return f, err
-	}, now.Unix(), now.Unix())
-	if err != nil || selected == "" {
-		return rows, nil, err
+	}, now.Unix(), now.Unix(), now.Unix()/86400-29)
+}
+
+func (s *Store) consoleFeedEntries(ctx context.Context, query url.Values, now time.Time) (feedEntryPage, error) {
+	const pageSize = 25
+	page := feedEntryPage{Feed: query.Get("feed"), Search: strings.TrimSpace(query.Get("q"))}
+	if page.Feed == "" || len(page.Feed) > 64 || len(page.Search) > 64 {
+		return feedEntryPage{}, nil
 	}
+	want, _ := strconv.Atoi(query.Get("page"))
+	page.Number = max(1, min(want, 100000))
 	entries, err := consoleRows(ctx, s.db, `SELECT value, expires_at FROM feed_entries
-		WHERE feed = ? AND expires_at > ? ORDER BY value LIMIT 50`, func(row *sql.Rows) (settingsRow, error) {
+		WHERE feed = ? AND expires_at > ? AND instr(lower(value), lower(?)) > 0
+		ORDER BY value LIMIT ? OFFSET ?`, func(row *sql.Rows) (settingsRow, error) {
 		var item settingsRow
 		var expiry int64
 		err := row.Scan(&item.Name, &expiry)
 		item.Date = consoleDate(expiry)
 		return item, err
-	}, selected, now.Unix())
-	return rows, entries, err
+	}, page.Feed, now.Unix(), page.Search, pageSize+1, (page.Number-1)*pageSize)
+	if page.Number > 1 {
+		page.Previous = page.Number - 1
+	}
+	if len(entries) > pageSize {
+		page.Next = page.Number + 1
+		entries = entries[:pageSize]
+	}
+	page.Entries = entries
+	return page, err
 }
 
 func (a *api) consoleOperation(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {

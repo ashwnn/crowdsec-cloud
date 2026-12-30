@@ -4,6 +4,7 @@
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <title>{{.Title}} · CrowdSec Cloud</title>
+  <script src="/console/theme.js"></script>
   <link rel="stylesheet" href="/console/style.css">
 </head>
 <body>
@@ -26,6 +27,7 @@
       <a href="/console/settings" {{if eq .Page "settings"}}aria-current="page"{{end}}>Settings</a>{{end}}
     </nav>
     <div class="account"><strong>{{.Identity.Name}}</strong><span>{{.Identity.Role}}</span>
+      <label class="theme-control" hidden>Appearance <select data-theme-control><option value="system">System</option><option value="light">Light</option><option value="dark">Dark</option></select></label>
       <form action="/console/logout" method="post">
         <input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
         <button type="submit" class="quiet">Sign out</button>
@@ -42,35 +44,28 @@
         <div><p>Active bans</p><strong>{{.Stats.Blocks}}</strong></div>
         <div><p>Active allows</p><strong>{{.Stats.Allows}}</strong></div>
       </div>
-      <div class="split">
-        <section class="surface chart">
-          <h2>Alert volume</h2><p>24 hourly buckets · UTC</p>
-          <svg class="plot" width="600" height="180" viewBox="0 0 600 180" role="img" aria-label="{{.Stats.Signals}} alerts across the last 24 hourly buckets">
-            <path d="M0 35H600 M0 77H600 M0 120H600 M0 163H600" class="gridline"></path>
-            {{range .Stats.Series}}<rect class="bar" x="{{.X}}" y="{{.Y}}" width="12" height="{{.Height}}" rx="2"></rect>{{end}}
-          </svg>
-          <div class="plot-labels"><span>24 buckets ago</span><span>12 buckets ago</span><span>Now</span></div>
-        </section>
-        <section class="surface">
-          <h2>Top scenarios</h2><p>Ranked by alert volume</p>
-          <ol class="ranks">{{range .Stats.Scenarios}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong></li>
-          {{else}}<li>No scenarios reported yet.</li>{{end}}</ol>
-        </section>
+      <div class="split analytics">
+        {{template "volume" .Stats}}
+        {{template "origins" .Stats.Origins}}
       </div>
-      <div class="split even">
-        <section class="surface"><h2>Source countries</h2><p>Optional enrichment reported by watchers</p>
-          <ol class="ranks">{{range .Stats.Countries}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong></li>
-          {{else}}<li>No countries reported.</li>{{end}}</ol></section>
-        <section class="surface"><h2>Source networks</h2><p>Autonomous systems reported by watchers</p>
-          <ol class="ranks">{{range .Stats.Networks}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong></li>
-          {{else}}<li>No ASNs reported.</li>{{end}}</ol></section>
+      <div class="rank-grid">
+        <section class="surface"><h2>Top scenarios</h2><p>By alert volume</p>{{template "rank-bars" .Stats.Scenarios}}</section>
+        <section class="surface"><h2>Source countries</h2><p>Country codes reported by watchers</p>{{template "rank-bars" .Stats.Countries}}</section>
+        <section class="surface"><h2>Source networks</h2><p>Autonomous systems reported by watchers</p>{{template "rank-bars" .Stats.Networks}}</section>
       </div>
+      <section class="surface section-gap">
+        <h2>Alert source map</h2><p>Country codes supplied by watchers; gray means no mapped reports.</p>
+        <svg class="world-map" width="720" height="296" viewBox="0 0 720 296" role="img" aria-label="World map of reported alert sources by country">
+          {{range .Stats.Map}}<path class="map-{{.Level}}" d="{{.Path}}"><title>{{.Name}} · {{.Count}} alerts</title></path>{{end}}
+        </svg>
+        <div class="map-key"><span>Fewer alerts</span><i class="map-1"></i><i class="map-2"></i><i class="map-3"></i><i class="map-4"></i><span>More alerts</span></div>
+      </section>
       <div class="section-title"><h2>Recent alerts</h2><a href="/console/alerts">Explore alerts →</a></div>
       {{template "alerts" .}}
       <div class="section-title"><h2>Watcher reports</h2><a href="/console/fleet">View fleet →</a></div>
       {{template "watchers" .}}
     {{else if eq .Page "fleet"}}
-      <p class="lede">Watchers report to this instance. Metrics are marked stale after 90 minutes; sign-ins and alerts alone do not count as metrics.</p>
+      <p class="lede">Metrics are marked stale after 90 minutes. The freshness strip measures the latest metrics receipt; sparklines show hourly alerts, not uptime.</p>
       {{template "watchers" .}}
     {{else if eq .Page "alerts"}}
       <p class="lede">Explore the latest 50 matching reports. Filters match the full scenario, watcher, or source value.</p>
@@ -99,19 +94,31 @@
       </table></div>
     {{else if eq .Page "blocklists"}}
       <p class="lede">Sources are opt-in. Refresh built-in feeds to import a new snapshot; enabling a feed lets agents consume its current active entries.</p>
-      <div class="table-scroll" tabindex="0" role="region" aria-label="Community sources"><table>
-        <thead><tr><th scope="col">Source</th><th scope="col">State</th><th scope="col">Entries</th><th scope="col">Last refresh · UTC</th>{{if .Identity.Admin}}<th scope="col">Actions</th>{{end}}</tr></thead>
-        <tbody>{{range .Feeds}}<tr>
-          <td><a href="/console/blocklists?feed={{.ID}}"><strong>{{.Name}}</strong></a><small>{{.Description}}{{if .Terms}} · <a href="{{.Terms}}">Source terms</a>{{end}}</small></td>
-          <td>{{if .Enabled}}Enabled{{else}}Disabled{{end}}</td><td class="tabular-nums">{{.Count}}</td><td>{{.Refreshed}}</td>
-          {{if $.Identity.Admin}}<td><form class="inline" method="post"><input type="hidden" name="csrf" value="{{$.Identity.CSRF}}">
+      <div class="feed-grid">{{range .Feeds}}<article class="surface feed-card">
+          <header><h2><a href="/console/blocklists?feed={{.ID}}">{{.Name}}</a></h2><span class="tag">{{if .Enabled}}Enabled{{else}}Disabled{{end}}</span></header>
+          <p>{{.Description}}</p>
+          {{if .Terms}}<a class="provenance" href="{{.Terms}}">{{.Provenance}} ↗</a>{{else}}<span class="provenance">{{.Provenance}}</span>{{end}}
+          <div class="feed-size"><div><strong>{{.Count}}</strong><small>Active entries</small></div>
+            {{if .Trend}}<div class="trend"><svg width="120" height="30" viewBox="0 0 120 30" role="img" aria-label="Daily snapshot sizes, oldest to newest"><polyline points="{{.Trend}}"></polyline></svg><small>Snapshot sizes · 30d</small></div>
+            {{else}}<small>Trend after two refresh days</small>{{end}}
+          </div>
+          <p class="refresh-time">Last refresh: {{.Refreshed}}{{if ne .Refreshed "Never imported"}} UTC{{end}}</p>
+          {{if $.Identity.Admin}}<form class="inline" method="post"><input type="hidden" name="csrf" value="{{$.Identity.CSRF}}">
             <input type="hidden" name="source" value="{{.ID}}">
-            {{if .Enabled}}<button class="quiet" name="operation" value="disable">Disable</button>{{else}}<button class="quiet" name="operation" value="enable">Enable</button>{{end}}
-            {{if .Builtin}}<button class="quiet" name="operation" value="refresh">Refresh</button>{{end}}</form></td>{{end}}
-        </tr>{{end}}</tbody>
-      </table></div>
-      {{if .Entries}}<section class="surface section-gap"><h2>Snapshot preview</h2><p>First 50 active entries · expiry in UTC</p>
-        <ul class="ranks">{{range .Entries}}<li><span>{{.Name}}</span><span>{{.Date}}</span></li>{{end}}</ul></section>{{end}}
+            {{if .Enabled}}<button class="quiet" name="operation" value="disable" aria-label="Disable {{.Name}}">Disable</button>{{else}}<button class="quiet" name="operation" value="enable" aria-label="Enable {{.Name}}">Enable</button>{{end}}
+            {{if .Builtin}}<button class="quiet" name="operation" value="refresh" aria-label="Refresh {{.Name}}">Refresh</button>{{end}}</form>{{end}}
+        </article>{{end}}</div>
+      {{with .FeedEntries}}{{if .Feed}}<section class="surface section-gap"><h2>Feed entries</h2><p>{{.Feed}} · active entries and UTC expiry</p>
+        <form class="filters" method="get" action="/console/blocklists"><input type="hidden" name="feed" value="{{.Feed}}">
+          <label>Search IPs and ranges <input name="q" value="{{.Search}}" maxlength="64" placeholder="192.0.2."></label><button type="submit">Search</button>
+        </form>
+        <ul class="ranks">{{range .Entries}}<li><span>{{.Name}}</span><time>{{.Date}}</time></li>{{else}}<li>No matching active entries.</li>{{end}}</ul>
+        <div class="pagination" aria-label="Feed entry pages">
+          {{if .Previous}}<a href="/console/blocklists?feed={{.Feed}}&amp;q={{.Search}}&amp;page={{.Previous}}">← Previous</a>{{end}}
+          <span>Page {{.Number}}</span>
+          {{if .Next}}<a href="/console/blocklists?feed={{.Feed}}&amp;q={{.Search}}&amp;page={{.Next}}">Next →</a>{{end}}
+        </div>
+      </section>{{end}}{{end}}
       {{if .Identity.Admin}}<section class="surface section-gap"><h2>Custom list</h2><p>A local snapshot is replaced when you reuse its name. Entries expire after seven days.</p>
       <form class="stack" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
         <label>List name <input name="source" maxlength="32" required placeholder="site-policy"></label>
@@ -119,13 +126,7 @@
         <button name="operation" value="custom">Save snapshot</button>
       </form></section>{{end}}
     {{else if eq .Page "topology"}}
-      <p class="lede">Watchers upload signals to this control plane and pull shared lists. Bouncers stay connected to their own CrowdSec Local API.</p>
-      <figure class="surface topology">
-        <ol><li><span>01 · Detection</span><strong>{{.Stats.Watchers}} watcher(s)</strong><small>CrowdSec Security Engines</small></li>
-          <li><span>02 · Coordination</span><strong>Control plane</strong><small>Private CAPI · HTTPS</small></li>
-          <li><span>03 · Enforcement</span><strong>Local bouncers</strong><small>Connect to LAPI, not CAPI</small></li></ol>
-        <figcaption>Logical flow, not a live network inventory. This instance does not enumerate bouncers.</figcaption>
-      </figure>
+      {{template "topology" .Topology}}
     {{else if eq .Page "settings"}}{{template "settings" .}}
     {{else if eq .Page "security"}}
       <section class="surface"><h2>Authenticator app</h2>
@@ -154,12 +155,62 @@
 </table></div>
 {{end}}
 
+{{define "topology"}}
+<p class="lede">Watchers connect to the control plane; bouncers connect to the Local API that reported them. Connections are based on the latest stored metrics, not a live network probe.</p>
+<figure class="surface graph">
+  <div class="graph-scroll" tabindex="0" role="region" aria-label="Scrollable node graph">
+    <svg width="950" height="{{.Height}}" viewBox="0 0 950 {{.Height}}" role="img" aria-label="Topology with {{.Feeds}} feeds, {{.Watchers}} watchers and {{.Bouncers}} reported bouncers">
+      <text class="graph-column" x="20" y="24">Feed sources</text><text class="graph-column" x="260" y="24">Coordination</text><text class="graph-column" x="500" y="24">Watchers</text><text class="graph-column" x="740" y="24">Reported bouncers</text>
+      {{range .Edges}}<path class="graph-edge" d="{{.}}"></path>{{end}}
+      {{range .Nodes}}<g class="graph-node {{.Status}}" transform="translate({{.X}} {{.Y}})">
+        <title>{{.Name}} · {{.Detail}}</title><rect width="190" height="46" rx="7"></rect><circle cx="12" cy="15" r="3.5"></circle>
+        <text x="21" y="19">{{.Label}}</text><text class="graph-detail" x="12" y="36">{{.Detail}}</text>
+      </g>{{end}}
+    </svg>
+  </div>
+  <figcaption>{{if not .Bouncers}}No bouncers have been reported. {{end}}Disabled feeds appear without a link. Blue marks current reports or enabled feeds; muted marks older or missing reports.</figcaption>
+</figure>
+{{end}}
+
 {{define "watchers"}}
 <div class="table-scroll" tabindex="0" role="region" aria-label="Watchers"><table>
-  <thead><tr><th scope="col">Watcher</th><th scope="col">Status</th><th scope="col">Last metrics · UTC</th></tr></thead>
-  <tbody>{{range .Watchers}}<tr><td><strong>{{.Name}}</strong></td><td><span class="tag">{{.Status}}</span></td><td>{{if .Reported}}{{.Reported}}{{else}}Not reported{{end}}</td></tr>
-  {{else}}<tr><td colspan="3">No watchers provisioned.</td></tr>{{end}}</tbody>
+  <thead><tr><th scope="col">Watcher</th><th scope="col">Status</th><th scope="col">Last metrics · UTC</th>{{if eq .Page "fleet"}}<th scope="col">Alerts · 24h</th>{{end}}</tr></thead>
+  <tbody>{{range .Watchers}}<tr><td><strong>{{.Name}}</strong></td><td><span class="tag">{{.Status}}</span></td><td>{{if .Reported}}{{.Reported}}{{else}}Not reported{{end}}
+    {{if eq $.Page "fleet"}}<span class="heat {{.Age}}" aria-hidden="true"><i></i><i></i><i></i></span>{{end}}</td>
+    {{if eq $.Page "fleet"}}<td class="tabular-nums"><span class="trend"><svg width="112" height="28" viewBox="0 0 112 28" aria-hidden="true"><polyline points="{{.Trend}}"></polyline></svg><strong>{{.Alerts}}</strong></span></td>{{end}}</tr>
+  {{else}}<tr><td colspan="{{if eq .Page "fleet"}}4{{else}}3{{end}}">No watchers provisioned.</td></tr>{{end}}</tbody>
 </table></div>
+{{end}}
+
+{{define "volume"}}
+<section class="surface chart">
+  <h2>Alert volume</h2><p>Alerts per hour, stacked by scenario · UTC</p>
+  <svg class="plot" width="692" height="230" viewBox="0 0 692 230" role="img" aria-label="{{.Signals}} alerts across 24 hours, stacked by scenario">
+    {{range .Volume.Values}}<line x1="38" x2="687" y1="{{.Position}}" y2="{{.Position}}" class="gridline"></line><text x="30" y="{{.Position}}" dy=".32em" text-anchor="end">{{.Label}}</text>{{end}}
+    {{range .Volume.Hours}}<text x="{{.Position}}" y="221" text-anchor="middle">{{.Label}}</text>{{end}}
+    {{range .Volume.Bars}}<rect class="series-{{.Color}}" x="{{.X}}" y="{{.Y}}" width="19" height="{{.Height}}"><title>{{.Label}}</title></rect>{{end}}
+  </svg>
+  <ul class="legend">{{range .Volume.Legend}}<li><i class="series-{{.Color}}"></i>{{.Name}}</li>
+  {{else}}<li>No alerts reported in this window.</li>{{end}}</ul>
+</section>
+{{end}}
+
+{{define "origins"}}
+<section class="surface origin-chart">
+  <h2>Decisions by origin</h2><p>Unique active IPs and ranges, after allows</p>
+  <svg class="ring" width="164" height="164" viewBox="0 0 164 164" role="img" aria-label="{{.Total}} active IPs and ranges">
+    <circle cx="82" cy="82" r="65" class="ring-track"></circle>
+    {{range .Parts}}{{if .Count}}<circle cx="82" cy="82" r="65" pathLength="100" transform="rotate(-90 82 82)" class="ring-arc series-{{.Color}}" stroke-dasharray="{{.Dash}}" stroke-dashoffset="{{.Offset}}"><title>{{.Name}}: {{.Count}}</title></circle>{{end}}{{end}}
+    <text x="82" y="84" text-anchor="middle">{{.Total}}</text><text class="ring-caption" x="82" y="105" text-anchor="middle">active entries</text>
+  </svg>
+  <ul class="legend origin-legend">{{range .Parts}}<li><i class="series-{{.Color}}"></i>{{.Name}} <strong>{{.Count}}</strong></li>{{end}}</ul>
+</section>
+{{end}}
+
+{{define "rank-bars"}}
+<ol class="ranks rank-bars">{{range .}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong>
+  <svg width="100" height="5" preserveAspectRatio="none" viewBox="0 0 100 5" aria-hidden="true"><rect width="100" height="5" class="bar-track"></rect><rect width="{{.Width}}" height="5" class="series-0"></rect></svg></li>
+{{else}}<li>No data reported.</li>{{end}}</ol>
 {{end}}
 
 {{define "settings"}}

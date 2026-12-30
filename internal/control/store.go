@@ -152,6 +152,12 @@ CREATE TABLE console_totp (
 	username TEXT PRIMARY KEY REFERENCES console_users(name) ON DELETE CASCADE,
 	seed BLOB NOT NULL,
 	last_counter INTEGER NOT NULL
+);`, `
+CREATE TABLE feed_size_history (
+	source TEXT NOT NULL REFERENCES feed_snapshots(source) ON DELETE CASCADE,
+	day INTEGER NOT NULL,
+	size INTEGER NOT NULL,
+	PRIMARY KEY (source, day)
 );`}
 
 func migrate(ctx context.Context, db *sql.DB) error {

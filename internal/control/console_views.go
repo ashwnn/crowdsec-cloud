@@ -8,15 +8,17 @@ import (
 	"time"
 )
 
-type chartBar struct{ X, Y, Height int }
 type rankRow struct {
 	Name  string
 	Count int
+	Width int
 }
 type overviewStats struct {
 	Signals, Watchers, Blocks, Allows int
-	Series                            []chartBar
+	Volume                            volumeChart
+	Origins                           originChart
 	Scenarios, Countries, Networks    []rankRow
+	Map                               []countryShape
 }
 
 var consoleTitles = map[string]string{
@@ -32,23 +34,31 @@ func (s *Store) loadConsole(r *http.Request, identity consoleIdentity) (consoleD
 	ctx, now := r.Context(), time.Now()
 	var err error
 	switch page {
-	case "", "topology":
+	case "":
 		d.Stats, err = s.overview(ctx, now)
-		if err == nil && page == "" {
-			d.Watchers, err = s.consoleWatchers(ctx, now)
+		if err == nil {
+			d.Watchers, err = s.consoleWatchers(ctx, now, 100)
 			if err == nil {
 				d.Alerts, err = s.consoleAlerts(ctx, now, "", "", "")
 				d.Alerts = d.Alerts[:min(len(d.Alerts), 6)]
 			}
 		}
 	case "fleet":
-		d.Watchers, err = s.consoleWatchers(ctx, now)
+		d.Watchers, err = s.consoleWatchers(ctx, now, 100)
+		if err == nil {
+			err = s.watcherTrends(ctx, d.Watchers, now)
+		}
 	case "alerts":
 		d.Alerts, err = s.consoleAlerts(ctx, now, d.Filter, d.Watcher, d.Source)
 	case "decisions", "allowlists":
 		d.Policies, err = s.consolePolicies(ctx, page, now)
 	case "blocklists":
-		d.Feeds, d.Entries, err = s.consoleFeeds(ctx, q.Get("feed"), now)
+		d.Feeds, err = s.consoleFeeds(ctx, now)
+		if err == nil {
+			d.FeedEntries, err = s.consoleFeedEntries(ctx, q, now)
+		}
+	case "topology":
+		d.Topology, err = s.consoleTopology(ctx, now)
 	}
 	return d, err
 }
@@ -62,68 +72,46 @@ func (s *Store) overview(ctx context.Context, now time.Time) (overviewStats, err
 	defer tx.Rollback()
 	end := now.Truncate(time.Hour).Add(time.Hour).Unix()
 	start := end - 24*3600
-	err = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM signals WHERE received_at >= ?),
+	err = tx.QueryRowContext(ctx, `SELECT (SELECT COUNT(*) FROM signals WHERE received_at >= ? AND received_at < ?),
 		(SELECT COUNT(*) FROM machines), (SELECT COUNT(*) FROM policy WHERE action = 'allow' AND expires_at > ?)`,
-		start, now.Unix()).Scan(&stats.Signals, &stats.Watchers, &stats.Allows)
+		start, end, now.Unix()).Scan(&stats.Signals, &stats.Watchers, &stats.Allows)
 	if err != nil {
 		return stats, err
 	}
-	bans, err := activeBans(ctx, tx, now.Unix())
+	stats.Origins, err = decisionOrigins(ctx, tx, now.Unix())
 	if err != nil {
 		return stats, err
 	}
-	stats.Blocks = len(bans)
-	stats.Series, err = hourlyChart(ctx, tx, start, end)
-	if err != nil {
-		return stats, err
-	}
+	stats.Blocks = stats.Origins.Bans
 	groups := []struct {
 		dest  *[]rankRow
 		query string
 	}{
-		{&stats.Scenarios, `SELECT scenario, COUNT(*) FROM signals WHERE received_at >= ? GROUP BY scenario ORDER BY 2 DESC, 1 LIMIT 5`},
-		{&stats.Countries, `SELECT country, COUNT(*) FROM recent WHERE country != '' GROUP BY country ORDER BY 2 DESC, 1 LIMIT 5`},
+		{&stats.Scenarios, `SELECT scenario, COUNT(*) FROM signals WHERE received_at >= ? AND received_at < ? GROUP BY scenario ORDER BY 2 DESC, 1 LIMIT 5`},
+		{&stats.Countries, `SELECT country, COUNT(*) FROM recent WHERE country != '' GROUP BY country ORDER BY 2 DESC, 1`},
 		{&stats.Networks, `SELECT 'AS' || asn, COUNT(*) FROM recent WHERE asn != 0 GROUP BY asn ORDER BY 2 DESC, 1 LIMIT 5`},
 	}
 	for i, group := range groups {
 		query := group.query
 		if i > 0 {
 			query = `WITH recent AS (SELECT country, asn FROM signals JOIN signal_source_metadata m
-				ON m.machine = signals.machine AND m.signal_id = signals.id WHERE received_at >= ?) ` + query
+				ON m.machine = signals.machine AND m.signal_id = signals.id WHERE received_at >= ? AND received_at < ?) ` + query
 		}
 		*group.dest, err = consoleRows(ctx, tx, query, func(row *sql.Rows) (rankRow, error) {
 			var item rankRow
 			err := row.Scan(&item.Name, &item.Count)
 			return item, err
-		}, start)
+		}, start, end)
 		if err != nil {
 			return stats, err
 		}
+		for j := range *group.dest {
+			items := *group.dest
+			items[j].Width = max(1, items[j].Count*100/items[0].Count)
+		}
 	}
-	return stats, nil
-}
-
-func hourlyChart(ctx context.Context, tx *sql.Tx, start, end int64) ([]chartBar, error) {
-	type bucket struct{ Hour, Count int }
-	items, err := consoleRows(ctx, tx, `SELECT (received_at - ?) / 3600, COUNT(*) FROM signals
-		WHERE received_at >= ? AND received_at < ? GROUP BY 1`, func(row *sql.Rows) (bucket, error) {
-		var item bucket
-		err := row.Scan(&item.Hour, &item.Count)
-		return item, err
-	}, start, start, end)
-	if err != nil {
-		return nil, err
-	}
-	var maxCount int
-	var buckets [24]int
-	for _, item := range items {
-		buckets[item.Hour] = item.Count
-		maxCount = max(maxCount, item.Count)
-	}
-	bars := make([]chartBar, len(buckets))
-	for hour, n := range buckets {
-		height := max(2, 146*n/max(1, maxCount))
-		bars[hour] = chartBar{X: 12 + hour*25, Y: 163 - height, Height: height}
-	}
-	return bars, nil
+	stats.Map = countryMap(stats.Countries)
+	stats.Countries = stats.Countries[:min(5, len(stats.Countries))]
+	stats.Volume, err = hourlyChart(ctx, tx, start, end, stats.Scenarios)
+	return stats, err
 }

@@ -1,6 +1,7 @@
 package control
 
 import (
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"net/url"
@@ -8,6 +9,72 @@ import (
 	"testing"
 	"time"
 )
+
+func TestConsoleAnalytics(t *testing.T) {
+	s := newTestStore(t)
+	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase"})
+	watcher := testAgent(t, s, h, "edge-01")
+	now := time.Now().UTC()
+	pull := now.Add(-time.Minute)
+	for _, m := range []struct {
+		path    string
+		payload map[string]any
+	}{
+		{"/v3/metrics", map[string]any{"bouncers": []map[string]string{{"custom_name": "edge-fw", "name": "firewall", "last_pull": pull.Format(time.RFC3339)}}}},
+		{"/v3/usage-metrics", map[string]any{"remediation_components": []map[string]any{{"name": "edge-fw", "type": "firewall", "last_pull": pull.Unix()}}}},
+	} {
+		if w := request(t, h, http.MethodPost, m.path, watcher, m.payload); w.Code != http.StatusOK {
+			t.Fatalf("metrics %s: %d", m.path, w.Code)
+		}
+	}
+	mustExec(t, s, "INSERT INTO signals VALUES ('edge-01', 'alert', '192.0.2.1', 'ssh-bf', ?)", now.Unix())
+	mustExec(t, s, "INSERT INTO signal_source_metadata VALUES ('edge-01', 'alert', 'US', 13335)")
+	mustExec(t, s, "INSERT INTO policy VALUES ('ban', '192.0.2.1', ?, 'manual')", now.Unix()+3600)
+	var snapshot feedSnapshot
+	for i := range 28 {
+		snapshot.values = append(snapshot.values, fmt.Sprintf("198.51.100.%02d", i+10))
+	}
+	if _, err := s.replaceFeed(t.Context(), "local.lab", snapshot, now.AddDate(0, 0, -1), 48*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	snapshot.values = append(snapshot.values, "192.0.2.1")
+	if _, err := s.replaceFeed(t.Context(), "local.lab", snapshot, now, 48*time.Hour); err != nil {
+		t.Fatal(err)
+	}
+	stats, err := s.overview(t.Context(), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(stats.Volume.Bars) != 1 || stats.Origins.Total != 29 || stats.Origins.Parts[0].Count != 1 || stats.Origins.Parts[2].Count != 28 {
+		t.Fatalf("unexpected volume or origin totals: %+v %+v", stats.Volume.Bars, stats.Origins)
+	}
+	for _, route := range []struct {
+		path string
+		want []string
+	}{
+		{"/console/", []string{"ssh-bf: 1 alerts", "United States of America · 1 alerts", "Feed <strong>28"}},
+		{"/console/fleet", []string{`class="heat fresh"`, `<polyline points="2,`}},
+		{"/console/topology", []string{"1 reported bouncers", "edge-fw · firewall", `class="graph-edge" d="M690`}},
+		{"/console/blocklists?feed=local.lab&q=198.51.100.&page=2", []string{"Snapshot sizes · 30d", "Page 2", "Previous", "198.51.100.37"}},
+	} {
+		admin := browserLogin(t, h, "admin", "test-console-passphrase")
+		r := httptest.NewRequest(http.MethodGet, route.path, nil)
+		r.AddCookie(admin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK {
+			t.Errorf("%s: status %d", route.path, w.Code)
+		}
+		if strings.Contains(w.Body.String(), "ZgotmplZ") {
+			t.Errorf("%s contains an invalid escaped attribute", route.path)
+		}
+		for _, want := range route.want {
+			if !strings.Contains(w.Body.String(), want) {
+				t.Errorf("%s missing %q", route.path, want)
+			}
+		}
+	}
+}
 
 func TestConsole(t *testing.T) {
 	s := newTestStore(t)

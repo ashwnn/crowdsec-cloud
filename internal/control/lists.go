@@ -2,6 +2,7 @@ package control
 
 import (
 	"context"
+	"database/sql"
 	"encoding/json"
 	"io"
 	"net/http"
@@ -133,10 +134,7 @@ func (s *Store) listEntries(ctx context.Context, name string, now int64) (map[st
 	if err != nil || name == "allow" {
 		return allow, err
 	}
-	values, err := expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM feed_entries
-		WHERE feed <> 'tor-exits' AND expires_at > ?
-		AND NOT EXISTS (SELECT 1 FROM feed_preferences WHERE source = feed AND enabled = 0)
-		GROUP BY value`, now)
+	values, err := activeFeedEntries(ctx, tx, now)
 	if err != nil {
 		return nil, err
 	}
@@ -147,4 +145,11 @@ func (s *Store) listEntries(ctx context.Context, name string, now int64) (map[st
 	}
 	dropAllowed(values, allow)
 	return values, nil
+}
+
+func activeFeedEntries(ctx context.Context, tx *sql.Tx, now int64) (map[string]int64, error) {
+	return expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM feed_entries
+		WHERE feed <> 'tor-exits' AND expires_at > ?
+		AND NOT EXISTS (SELECT 1 FROM feed_preferences WHERE source = feed AND enabled = 0)
+		GROUP BY value`, now)
 }

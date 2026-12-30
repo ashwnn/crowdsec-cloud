@@ -182,6 +182,14 @@ func (s *Store) replaceFeedAudit(ctx context.Context, name string, snap feedSnap
 		ON CONFLICT(source) DO UPDATE SET fetched_at = excluded.fetched_at, metadata = excluded.metadata`, name, now.Unix(), string(snap.metadata)); err != nil {
 		return 0, err
 	}
+	day := now.UTC().Unix() / 86400
+	if _, err := tx.ExecContext(ctx, `INSERT INTO feed_size_history VALUES (?, ?, ?)
+		ON CONFLICT(source, day) DO UPDATE SET size = excluded.size`, name, day, len(seen)); err != nil {
+		return 0, err
+	}
+	if _, err := tx.ExecContext(ctx, "DELETE FROM feed_size_history WHERE source = ? AND day < ?", name, day-29); err != nil {
+		return 0, err
+	}
 	if actor != "" {
 		if err := consoleAudit(ctx, tx, actor, action, name); err != nil {
 			return 0, err

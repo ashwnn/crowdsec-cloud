@@ -124,11 +124,16 @@ sign-in. The same code cannot be used twice, so wait for the next code if needed
 after enrollment.
 
 The overview charts the last 24 hourly buckets; geography is based only on
-metadata supplied by watchers. Fleet status uses the last metrics report.
-The topology is a logical diagram, not an inventory of individual bouncers.
-Community feeds are refreshed on demand. Use the CLI with a local scheduler
-if you want periodic imports; disabling a feed in the console prevents its
-current and future cached entries from being distributed.
+metadata supplied by watchers. Its simplified basemap uses [Natural Earth
+5.1.2](https://github.com/nvkelso/natural-earth-vector/tree/v5.1.2/geojson)
+([public domain](https://www.naturalearthdata.com/about/terms-of-use/)). Fleet
+shows alert history and the freshness of metrics. Topology shows bouncers
+present in the latest stored metrics, grouped under the watcher reporting
+their local API; an unreported bouncer is not necessarily offline.
+Community feeds are refreshed on demand. The console records a size sample
+for each refresh day and shows the latest 30 days. Use the CLI with a local
+scheduler for periodic imports; disabling a feed prevents its cached entries
+from being distributed.
 
 Use `docker compose exec -T cloud crowdsec-cloud` for the policy and feed
 commands above. Outside Compose, `serve` also supports direct TLS with
