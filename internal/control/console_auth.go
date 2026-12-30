@@ -133,6 +133,7 @@ func consoleHeaders(w http.ResponseWriter) {
 }
 
 func (a *api) consoleRoutes(mux *http.ServeMux) {
+	a.consoleAPIRoutes(mux)
 	mux.HandleFunc("GET /console/login", a.consoleSignIn)
 	mux.HandleFunc("POST /console/login", a.consoleSignIn)
 	mux.HandleFunc("POST /console/logout", a.consoleAccess(false, a.consoleSignOut))
@@ -155,19 +156,25 @@ func (a *api) consoleRoutes(mux *http.ServeMux) {
 }
 
 func (a *api) consoleForm(w http.ResponseWriter, r *http.Request, expected string) bool {
-	if origin := r.Header.Get("Origin"); origin != "" {
-		if a.config.PublicURL == nil || origin != strings.TrimSuffix(a.config.PublicURL.String(), "/") {
-			http.Error(w, "Invalid form origin", http.StatusForbidden)
-			return false
-		}
+	if !a.consoleOrigin(r) {
+		http.Error(w, "Invalid form origin", http.StatusForbidden)
+		return false
 	}
 	r.Body = http.MaxBytesReader(w, r.Body, 8192)
-	if err := r.ParseForm(); err != nil || expected == "" ||
-		subtle.ConstantTimeCompare([]byte(r.PostForm.Get("csrf")), []byte(expected)) != 1 {
+	if err := r.ParseForm(); err != nil || !validConsoleCSRF(r.PostForm.Get("csrf"), expected) {
 		http.Error(w, "Invalid or expired form", http.StatusForbidden)
 		return false
 	}
 	return true
+}
+
+func (a *api) consoleOrigin(r *http.Request) bool {
+	origin := r.Header.Get("Origin")
+	return origin == "" || a.config.PublicURL != nil && origin == strings.TrimSuffix(a.config.PublicURL.String(), "/")
+}
+
+func validConsoleCSRF(provided, expected string) bool {
+	return expected != "" && subtle.ConstantTimeCompare([]byte(provided), []byte(expected)) == 1
 }
 
 var consoleLoginPage = template.Must(template.New("login").Parse(`<!doctype html>
@@ -194,44 +201,55 @@ func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
 	if !a.consoleForm(w, r, csrf) {
 		return
 	}
-	host, _, _ := net.SplitHostPort(r.RemoteAddr)
-	if retry := a.loginLimit.take(host, time.Now()); retry != 0 {
-		w.Header().Set("Retry-After", strconv.Itoa(retry))
+	if a.consoleLoginLimited(w, r) {
 		http.Error(w, "Too many sign-in attempts", http.StatusTooManyRequests)
 		return
 	}
-	ctx := r.Context()
-	user := strings.ToLower(strings.TrimSpace(r.PostForm.Get("username")))
-	hash := a.dummyHash
-	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", user).Scan(&hash)
-	if err != nil && !errors.Is(err, sql.ErrNoRows) {
-		failure(w, err)
-		return
-	}
-	if bcrypt.CompareHashAndPassword(hash, []byte(r.PostForm.Get("password"))) != nil || err != nil {
+	err := a.startConsoleSession(w, r.Context(), r.PostForm.Get("username"), r.PostForm.Get("password"), r.PostForm.Get("code"))
+	if errors.Is(err, sql.ErrNoRows) {
 		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
 		return
 	}
-	valid, err := a.verifyConsoleTOTP(ctx, user, r.PostForm.Get("code"), time.Now())
 	if err != nil {
 		failure(w, err)
 		return
 	}
+	a.consoleRedirect(w, r, "/console/", "signed-in")
+}
+
+func (a *api) consoleLoginLimited(w http.ResponseWriter, r *http.Request) bool {
+	host, _, _ := net.SplitHostPort(r.RemoteAddr)
+	if retry := a.loginLimit.take(host, time.Now()); retry != 0 {
+		w.Header().Set("Retry-After", strconv.Itoa(retry))
+		return true
+	}
+	return false
+}
+
+func (a *api) startConsoleSession(w http.ResponseWriter, ctx context.Context, username, password, code string) error {
+	user := strings.ToLower(strings.TrimSpace(username))
+	hash := a.dummyHash
+	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM console_users WHERE name = ? AND disabled = 0", user).Scan(&hash)
+	if err != nil && !errors.Is(err, sql.ErrNoRows) {
+		return err
+	}
+	if bcrypt.CompareHashAndPassword(hash, []byte(password)) != nil || err != nil {
+		return sql.ErrNoRows
+	}
+	valid, err := a.verifyConsoleTOTP(ctx, user, code, time.Now())
+	if err != nil {
+		return err
+	}
 	if !valid {
-		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
-		return
+		return sql.ErrNoRows
 	}
 	token := randomConsoleToken()
-	if err := a.store.createSession(ctx, user, token, hash); errors.Is(err, sql.ErrNoRows) {
-		a.renderConsoleSignIn(w, http.StatusUnauthorized, "")
-		return
-	} else if err != nil {
-		failure(w, err)
-		return
+	if err := a.store.createSession(ctx, user, token, hash); err != nil {
+		return err
 	}
 	a.setConsoleCookie(w, "login", "", -1)
 	a.setConsoleCookie(w, "session", token, int(sessionTTL.Seconds()))
-	a.consoleRedirect(w, r, "/console/", "signed-in")
+	return nil
 }
 
 func (a *api) renderConsoleSignIn(w http.ResponseWriter, status int, notice string) {
@@ -268,11 +286,7 @@ func (s *Store) createSession(ctx context.Context, user, token string, hash []by
 func (a *api) consoleAccess(admin bool, next func(http.ResponseWriter, *http.Request, consoleIdentity)) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		consoleHeaders(w)
-		token := a.consoleCookie(r, "session")
-		var identity consoleIdentity
-		err := a.store.db.QueryRowContext(r.Context(), `SELECT u.name, u.role FROM console_sessions s
-			JOIN console_users u ON u.name = s.username WHERE s.digest = ? AND s.expires_at > ? AND u.disabled = 0`,
-			consoleDigest(token), time.Now().Unix()).Scan(&identity.Name, &identity.Role)
+		identity, err := a.consoleSession(r)
 		if errors.Is(err, sql.ErrNoRows) {
 			http.Redirect(w, r, "/console/login", http.StatusSeeOther)
 			return
@@ -285,7 +299,6 @@ func (a *api) consoleAccess(admin bool, next func(http.ResponseWriter, *http.Req
 			http.Error(w, "Administrator access required", http.StatusForbidden)
 			return
 		}
-		identity.CSRF = consoleCSRF(token)
 		if r.Method == http.MethodPost && !a.consoleForm(w, r, identity.CSRF) {
 			return
 		}
@@ -293,14 +306,34 @@ func (a *api) consoleAccess(admin bool, next func(http.ResponseWriter, *http.Req
 	}
 }
 
+func (a *api) consoleSession(r *http.Request) (consoleIdentity, error) {
+	token := a.consoleCookie(r, "session")
+	var identity consoleIdentity
+	if token == "" {
+		return identity, sql.ErrNoRows
+	}
+	err := a.store.db.QueryRowContext(r.Context(), `SELECT u.name, u.role FROM console_sessions s
+		JOIN console_users u ON u.name = s.username WHERE s.digest = ? AND s.expires_at > ? AND u.disabled = 0`,
+		consoleDigest(token), time.Now().Unix()).Scan(&identity.Name, &identity.Role)
+	identity.CSRF = consoleCSRF(token)
+	return identity, err
+}
+
 func (a *api) consoleSignOut(w http.ResponseWriter, r *http.Request, _ consoleIdentity) {
-	if _, err := a.store.db.ExecContext(r.Context(), "DELETE FROM console_sessions WHERE digest = ?",
-		consoleDigest(a.consoleCookie(r, "session"))); err != nil {
+	if err := a.endConsoleSession(w, r); err != nil {
 		failure(w, err)
 		return
 	}
-	a.setConsoleCookie(w, "session", "", -1)
 	a.consoleRedirect(w, r, "/console/login", "signed-out")
+}
+
+func (a *api) endConsoleSession(w http.ResponseWriter, r *http.Request) error {
+	if _, err := a.store.db.ExecContext(r.Context(), "DELETE FROM console_sessions WHERE digest = ?",
+		consoleDigest(a.consoleCookie(r, "session"))); err != nil {
+		return err
+	}
+	a.setConsoleCookie(w, "session", "", -1)
+	return nil
 }
 
 type loginThrottle struct {
