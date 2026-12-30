@@ -16,7 +16,8 @@ import (
 
 // Store owns the database. Close it after requests and background jobs stop.
 type Store struct {
-	db *sql.DB
+	db    *sql.DB
+	feodo feodoSnapshot
 }
 
 // Open creates or opens a single-node SQLite store and applies its migrations.

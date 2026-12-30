@@ -22,6 +22,7 @@ type Config struct {
 	ConsoleTLSCA      []byte
 	AlertContextKeys  []string
 	Notifications     NotificationDestinations
+	FeodoIntelligence bool
 }
 
 type api struct {

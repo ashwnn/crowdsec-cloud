@@ -179,13 +179,15 @@ func serve(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
+	feodo := os.Getenv("CROWDSEC_CLOUD_CTI_FEODO") == "true"
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
-		ConsolePassword:  os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
-		ConsoleEnabled:   *console,
-		ConsoleTLSCA:     caPEM,
-		AlertContextKeys: contextKeys,
-		Notifications:    notifications,
+		ConsolePassword:   os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
+		ConsoleEnabled:    *console,
+		ConsoleTLSCA:      caPEM,
+		AlertContextKeys:  contextKeys,
+		Notifications:     notifications,
+		FeodoIntelligence: feodo,
 	})
 	if err != nil {
 		return err
@@ -199,6 +201,14 @@ func serve(ctx context.Context, args []string) error {
 			slog.Error("notification evaluation failed", "error", err)
 		})
 	}()
+	if feodo {
+		feodoDone := make(chan struct{})
+		defer func() { cancel(); <-feodoDone }()
+		go func() {
+			defer close(feodoDone)
+			store.RunFeodoIntelligence(worker)
+		}()
+	}
 	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	return runServer(ctx, server, *cert, *key)

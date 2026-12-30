@@ -33,6 +33,9 @@ const facet = z.object({ value: s, count: n });
 export const alertsSchema = z.object({ alerts: rows(alert), page: n, hasNext: b,
   facets: z.object({ scenario: rows(facet), machine: rows(facet) }) });
 export const alertIPSchema = alertsSchema.extend({ ip: s, feeds: rows(s), torExit: b, decisions: rows(policy) });
+export const intelligenceSchema = z.object({ alertCount: n, engineCount: n, lastAlert: s.optional(),
+  sources: rows(z.object({ name: s, terms: z.literal('https://abuse.ch/terms-of-use/'), license: s, status: s, fetchedAt: s.optional() })),
+});
 export const policySchema = z.object({ policies: rows(policy) });
 export const feedSchema = z.object({ feeds: rows(feed), entries: z.object({ Feed: s, Search: s, Previous: n, Next: n, Number: n, Entries: rows(setting) }) });
 export const topologySchema = z.object({ topology });

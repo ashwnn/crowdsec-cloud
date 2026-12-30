@@ -2,7 +2,7 @@ import { lazy, Suspense, useState } from 'react';
 import { Activity, ArrowRight, Database, Filter, GitFork, Network, ShieldCheck } from 'lucide-react';
 import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from './api';
-import { alertIPSchema, alertsSchema, overviewSchema, topologySchema } from './schema';
+import { alertIPSchema, alertsSchema, intelligenceSchema, overviewSchema, topologySchema } from './schema';
 import type { Alert, Rank } from './schema';
 import { Button, Data, Empty, Field, Loading, PageHeading, Section, Table, count, fields } from './ui';
 import { preserveRange, rangeLabel } from './time';
@@ -129,6 +129,7 @@ export function AlertIP() {
   return <>
     <PageHeading title={ip ?? 'IP Investigation'} hint="Investigate activity and active policy involving this address."
       action={<Link className="button" to={{ pathname: '/alerts', search: preserveRange(params).toString() }}>Back to alerts</Link>} />
+    {ip && <IPIntelligence ip={ip} />}
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Feed Membership" hint="Enabled feeds with a matching address or range.">
         {data.feeds.length ? <ul className="section-foot">{data.feeds.map(feed => <li key={feed}>{feed === 'tor-exits' ? 'Tor exit' : feed}</li>)}</ul> : <Empty>No active feed matches.</Empty>}
@@ -144,6 +145,19 @@ export function AlertIP() {
       <Section title="Timeline"><AlertTable alerts={data.alerts} /><AlertPagination page={data.page} hasNext={data.hasNext} /></Section>
     </>}</Data>
   </>;
+}
+
+function IPIntelligence({ ip }: { ip: string }) {
+  const { query, refresh } = useQuery('intelligence/ip/' + encodeURIComponent(ip), intelligenceSchema);
+  return <Section title="IP Intelligence" hint="Local observations from the last seven days. No match does not mean an address is safe.">
+    <Data query={query} onRetry={refresh}>{data => <div className="section-foot">
+      <p>Local alerts: {count.format(data.alertCount)} · Reporting engines: {count.format(data.engineCount)}</p>
+      {data.lastAlert && <p>Last local alert: <time dateTime={data.lastAlert}>{new Date(data.lastAlert).toLocaleString()}</time></p>}
+      {data.sources.map(source => <p key={source.name}><a className="text-link" href={source.terms}>{source.name}</a> ({source.license}): {source.status}
+        {source.fetchedAt && <> · Downloaded <time dateTime={source.fetchedAt}>{new Date(source.fetchedAt).toLocaleString()}</time></>}
+      </p>)}
+    </div>}</Data>
+  </Section>;
 }
 
 function AlertTable({ alerts }: { alerts: Alert[] }) {

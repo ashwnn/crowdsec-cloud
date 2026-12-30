@@ -223,25 +223,29 @@ func (a *api) alertIP(w http.ResponseWriter, r *http.Request, _ consoleIdentity)
 		failure(w, err)
 		return
 	}
-	feeds, err := consoleRows(ctx, a.store.db, `SELECT DISTINCT feed FROM feed_entries
+	feeds, torExit, decisions, err := a.store.ipPolicy(ctx, now, f.source)
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"ip": f.source, "alerts": alerts[:min(50, len(alerts))], "page": f.page, "hasNext": len(alerts) > 50,
+		"facets": facets, "feeds": feeds, "torExit": torExit, "decisions": decisions})
+}
+
+func (s *Store) ipPolicy(ctx context.Context, now time.Time, ip string) ([]string, bool, []policyRow, error) {
+	feeds, err := consoleRows(ctx, s.db, `SELECT DISTINCT feed FROM feed_entries
 		WHERE expires_at > ? AND (value = ? OR (instr(value,'/') > 0 AND address_overlap(value, ?)))
 		AND NOT EXISTS (SELECT 1 FROM feed_preferences WHERE source = feed AND enabled = 0)
 		ORDER BY feed`, func(row *sql.Rows) (string, error) {
 		var name string
 		err := row.Scan(&name)
 		return name, err
-	}, now.Unix(), f.source, f.source)
+	}, now.Unix(), ip, ip)
 	if err != nil {
-		failure(w, err)
-		return
+		return nil, false, nil, err
 	}
-	decisions, err := a.store.alertIPDecisions(ctx, now, f.source)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]any{"ip": f.source, "alerts": alerts[:min(50, len(alerts))], "page": f.page, "hasNext": len(alerts) > 50,
-		"facets": facets, "feeds": feeds, "torExit": slices.Contains(feeds, "tor-exits"), "decisions": decisions})
+	decisions, err := s.alertIPDecisions(ctx, now, ip)
+	return feeds, slices.Contains(feeds, "tor-exits"), decisions, err
 }
 
 func (s *Store) alertIPDecisions(ctx context.Context, now time.Time, ip string) ([]policyRow, error) {

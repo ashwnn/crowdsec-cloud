@@ -246,6 +246,21 @@ commands above. Outside Compose, `serve` also supports direct TLS with
 `--tls-cert` and `--tls-key`, and `--console` keeps the console enabled after
 the bootstrap password has been removed.
 
+## Independent IP intelligence
+
+Open an address from the Alert Explorer, or request
+`GET /api/console/intelligence/ip/{ip}` with a console session. The report
+shows seven-day local alert and reporting-engine counts, the last local
+observation, active bans, and enabled feed matches (including Tor status).
+This evidence is not a safety verdict and does not automatically ban addresses.
+
+Set `CROWDSEC_CLOUD_CTI_FEODO=true` to opt in to the
+[abuse.ch Feodo Tracker](https://feodotracker.abuse.ch/blocklist/) recommended
+botnet C2 list ([CC0; provider terms](https://abuse.ch/terms-of-use/)).
+The service downloads and caches the whole feed at most every 15 minutes.
+It never sends individual lookup addresses to the provider. Snapshots older
+than one hour are marked stale. SSLBL's IP feed is deprecated and is not used.
+
 ## Stock CrowdSec interoperability test
 
 On an amd64 Linux Docker host with iptables and ipset support, run
