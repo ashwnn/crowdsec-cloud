@@ -202,6 +202,32 @@ CREATE TABLE feed_targets (
 	PRIMARY KEY (feed, target)
 );
 CREATE TABLE scoped_feeds (feed TEXT PRIMARY KEY);
+`, `
+CREATE TABLE remediation_windows (
+	machine TEXT NOT NULL REFERENCES machines(id),
+	bouncer TEXT NOT NULL,
+	stamp INTEGER NOT NULL,
+	window INTEGER NOT NULL,
+	origin TEXT NOT NULL,
+	unit TEXT NOT NULL,
+	dropped REAL NOT NULL,
+	processed REAL NOT NULL,
+	PRIMARY KEY(machine,bouncer,stamp,window,origin,unit)
+);
+CREATE INDEX remediation_by_stamp ON remediation_windows(stamp);
+CREATE TABLE notification_rules (
+	id TEXT PRIMARY KEY,
+	name TEXT NOT NULL,
+	destination TEXT NOT NULL,
+	minimum INTEGER NOT NULL
+);
+CREATE TABLE notification_attempts (
+	rule TEXT NOT NULL REFERENCES notification_rules(id) ON DELETE CASCADE,
+	bucket INTEGER NOT NULL,
+	status TEXT NOT NULL,
+	attempts INTEGER NOT NULL,
+	PRIMARY KEY(rule,bucket)
+);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

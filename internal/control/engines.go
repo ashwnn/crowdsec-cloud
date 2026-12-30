@@ -153,7 +153,7 @@ func (a *api) engineChange(w http.ResponseWriter, r *http.Request, identity cons
 			if state != "archived" {
 				return errEngineInput
 			}
-			for _, table := range []string{"delivery", "metrics", "signals", "targeted_bans", "feed_targets", "machines"} {
+			for _, table := range []string{"delivery", "remediation_windows", "metrics", "signals", "targeted_bans", "feed_targets", "machines"} {
 				column, value := "machine", id
 				if table == "machines" {
 					column = "id"

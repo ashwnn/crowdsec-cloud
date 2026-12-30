@@ -1,0 +1,123 @@
+package control
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net/http"
+	"net/netip"
+	"net/url"
+	"strings"
+	"testing"
+	"time"
+)
+
+func TestRemediationAnalyticsAndNotificationRules(t *testing.T) {
+	s := newTestStore(t)
+	d, err := ParseNotificationDestinations(`{"ops":{"kind":"webhook","url":"https://example.net/surge"}}`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase", Notifications: d})
+	engine := testAgent(t, s, h, "edge")
+	admin := browserLogin(t, h, "admin", "test-console-passphrase")
+	now := time.Now()
+	bucket := now.Add(-5 * time.Minute).Truncate(time.Hour).Add(-time.Hour)
+	for hour := -6; hour <= 0; hour++ {
+		blocked := 10
+		if hour == 0 {
+			blocked = 100
+		}
+		body := fmt.Sprintf(`{"remediation_components":[{"name":"fw","metrics":[{"meta":{"utc_now_timestamp":%d,"window_size_seconds":300},"items":[{"name":"dropped","unit":"packet","value":%d,"labels":{"origin":"CAPI"}},{"name":"processed","unit":"packet","value":400}]}]}]}`, bucket.Add(time.Duration(hour)*time.Hour+time.Minute).Unix(), blocked)
+		for range 2 {
+			w := request(t, h, http.MethodPost, "/v3/usage-metrics", engine, json.RawMessage(body))
+			if w.Code != 200 {
+				t.Fatalf("usage metrics: %d %s", w.Code, w.Body)
+			}
+		}
+	}
+	w := consoleGet(h, "/api/console/remediation", admin)
+	if w.Code != 200 || !strings.Contains(w.Body.String(), `"Origin":"CAPI","Unit":"packet","Dropped":160`) ||
+		!strings.Contains(w.Body.String(), `"Processed":2800`) || !strings.Contains(w.Body.String(), `"surging":true`) {
+		t.Fatalf("remediation: %d %s", w.Code, w.Body)
+	}
+	w = consolePost(h, "/api/console/notifications", admin, url.Values{"csrf": {consoleCSRF(admin.Value)},
+		"operation": {"add"}, "name": {"Network surge"}, "destination": {"ops"}, "minimum": {"50"}})
+	if w.Code != 204 {
+		t.Fatalf("new notification rule: %d %s", w.Code, w.Body)
+	}
+	w = consoleGet(h, "/api/console/notifications", admin)
+	if w.Code != 200 || strings.Contains(w.Body.String(), "example.net") || !strings.Contains(w.Body.String(), "Network surge") {
+		t.Fatalf("public rule metadata: %d %s", w.Code, w.Body)
+	}
+	calls := 0
+	for range 3 {
+		err := s.runNotifications(t.Context(), now, d, func(_ context.Context, destination notificationDestination, event surgeReading) error {
+			calls++
+			if event.Baseline != 10 || event.Hours != 6 || event.Blocked != 100 || destination.Kind != "webhook" {
+				t.Fatalf("unexpected event: %+v, destination kind %q", event, destination.Kind)
+			}
+			if calls == 1 {
+				return errors.New("temporary error")
+			}
+			return nil
+		})
+		if err != nil {
+			t.Fatal(err)
+		}
+	}
+	if calls != 2 {
+		t.Fatalf("deliveries: %d; want one retry and no repeat after success", calls)
+	}
+}
+
+type notificationTransport func(*http.Request) (*http.Response, error)
+
+func (f notificationTransport) RoundTrip(r *http.Request) (*http.Response, error) { return f(r) }
+
+func TestNotificationDestinationAdapters(t *testing.T) {
+	config, err := ParseNotificationDestinations(`{
+		"slack":{"kind":"slack","url":"https://hooks.slack.com/services/test"},
+		"discord":{"kind":"discord","url":"https://discord.com/api/webhooks/test"},
+		"webhook":{"kind":"webhook","url":"https://example.net/test"},
+		"smtp":{"kind":"smtp","address":"smtp.example.net:465","from":"cloud@example.net","to":"ops@example.net"}}
+	`)
+	if err != nil {
+		t.Fatal(err)
+	}
+	for kind, destination := range config {
+		t.Run(kind, func(t *testing.T) {
+			called := false
+			client := &http.Client{Transport: notificationTransport(func(r *http.Request) (*http.Response, error) {
+				called = true
+				var payload map[string]any
+				if r.Method != http.MethodPost || r.Header.Get("Content-Type") != "application/json" ||
+					json.NewDecoder(r.Body).Decode(&payload) != nil {
+					t.Fatal("invalid HTTP payload")
+				}
+				key := map[string]string{"slack": "text", "discord": "content", "webhook": "event"}[kind]
+				if len(key) == 0 || payload[key] == nil {
+					t.Fatalf("missing notification field %q", key)
+				}
+				return &http.Response{StatusCode: 204, Body: io.NopCloser(strings.NewReader(""))}, nil
+			})}
+			err := deliverNotification(t.Context(), destination, surgeReading{Blocked: 100}, client, func(_ context.Context, d notificationDestination, message string) error {
+				called = true
+				if kind != "smtp" || d.To != "ops@example.net" || !strings.Contains(message, "100 packets blocked") {
+					t.Fatal("invalid SMTP notification")
+				}
+				return nil
+			})
+			if !called || err != nil {
+				t.Fatalf("delivery: called=%v, error=%v", called, err)
+			}
+		})
+	}
+	for _, value := range []string{"127.0.0.1", "169.254.169.254", "100.64.1.1", "::ffff:10.1.1.1", "64:ff9b::a00:1"} {
+		if notificationPublicIP(netip.MustParseAddr(value)) {
+			t.Fatalf("allowed nonpublic address %s", value)
+		}
+	}
+}

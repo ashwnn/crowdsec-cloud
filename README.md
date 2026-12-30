@@ -174,6 +174,28 @@ Adding a subscription scopes that feed to its subscribers; a scoped feed with
 no subscribers is no longer delivered. Decisions already downloaded by an
 engine may remain in its LAPI until the next refresh or their expiry.
 
+**Remediation** shows blocked and processed traffic from reported bouncer usage
+windows. Detection compares the last completed UTC hour, after a five-minute
+ingestion grace period, with the mean of reported hours in the preceding day.
+It requires six historical hours and at least three times the mean. The console
+uses a 50-packet minimum; admins can set a different minimum per notification
+rule. Remediation samples are retained for 90 days.
+
+Configure named notification destinations using the JSON environment variable
+`CROWDSEC_CLOUD_NOTIFICATION_DESTINATIONS`. Supported objects are:
+
+| Kind | Fields |
+| --- | --- |
+| `slack` | `kind`, `url` (Slack incoming webhook URL) |
+| `discord` | `kind`, `url` (Discord webhook URL) |
+| `webhook` | `kind`, `url` (HTTPS endpoint receiving JSON) |
+| `smtp` | `kind`, `address` (host:465), `from`, `to`, optional `username` and `password` |
+
+For example: `{"operations":{"kind":"webhook","url":"https://alerts.example.net/surge"}}`.
+Treat webhook URLs and SMTP passwords as secrets. Destination connections are
+restricted to public addresses, implicit TLS, and no redirects. Delivery is
+retried up to three attempts during the corresponding evaluation hour.
+
 Docker Compose builds and embeds the console automatically. For a native
 build, use Node 24 and build the frontend before compiling Go:
 

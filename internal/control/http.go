@@ -21,6 +21,7 @@ type Config struct {
 	ConsoleEnabled    bool
 	ConsoleTLSCA      []byte
 	AlertContextKeys  []string
+	Notifications     NotificationDestinations
 }
 
 type api struct {

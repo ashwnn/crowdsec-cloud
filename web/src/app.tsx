@@ -11,6 +11,7 @@ import { AlertIP, Alerts, Overview, TopologyPage } from './investigate';
 import { Fleet, Policies, Feeds } from './operations';
 import { Settings, Security } from './settings';
 import { EngineDetail } from './engine';
+import { Remediation } from './remediation';
 
 const challengeSchema = z.object({ csrf: z.string() });
 
@@ -35,6 +36,7 @@ export function App() {
       <Route path="allowlists" element={<Policies page="allowlists" session={session} />} />
       <Route path="blocklists" element={<Feeds session={session} />} />
       <Route path="topology" element={<TopologyPage />} />
+      <Route path="remediation" element={<Remediation session={session} />} />
       <Route path="settings" element={isAdmin ? <Settings session={session} onSignedOut={refresh} /> : <Navigate to="/" replace />} />
       <Route path="security" element={<Security session={session} onSignedOut={refresh} />} />
       <Route path="*" element={<><PageHeading title="Page not found" hint="The requested workspace page does not exist." />

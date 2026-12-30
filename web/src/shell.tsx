@@ -14,6 +14,7 @@ const pages = [
   { path: '/alerts', label: 'Alerts', icon: Activity, group: 'Workspace' },
   { path: '/fleet', label: 'Fleet', icon: Server, group: 'Workspace' },
   { path: '/topology', label: 'Topology', icon: GitFork, group: 'Workspace' },
+  { path: '/remediation', label: 'Remediation', icon: Shield, group: 'Workspace' },
   { path: '/decisions', label: 'Decisions', icon: ShieldOff, group: 'Policy' },
   { path: '/allowlists', label: 'Allowlists', icon: ListChecks, group: 'Policy' },
   { path: '/blocklists', label: 'Blocklists', icon: ArrowDownToLine, group: 'Policy' },

@@ -16,6 +16,9 @@ func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("GET /api/console/alerts", a.consoleAPIAccess(false, a.alertInvestigation))
 	mux.HandleFunc("GET /api/console/alerts/export.csv", a.consoleAPIAccess(false, a.alertExport))
 	mux.HandleFunc("GET /api/console/alerts/ip/{ip}", a.consoleAPIAccess(false, a.alertIP))
+	mux.HandleFunc("GET /api/console/remediation", a.consoleAPIAccess(false, a.remediationView))
+	mux.HandleFunc("GET /api/console/notifications", a.consoleAPIAccess(true, a.notificationView))
+	mux.HandleFunc("POST /api/console/notifications", a.consoleAPIAccess(true, a.notificationChange))
 	for _, page := range []string{"overview", "fleet", "decisions", "allowlists", "feeds", "topology"} {
 		mux.HandleFunc("GET /api/console/"+page, a.consoleAPIAccess(false, a.consoleAPIPage(page)))
 	}

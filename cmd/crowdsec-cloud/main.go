@@ -175,16 +175,30 @@ func serve(ctx context.Context, args []string) error {
 			contextKeys = append(contextKeys, key)
 		}
 	}
+	notifications, err := control.ParseNotificationDestinations(os.Getenv("CROWDSEC_CLOUD_NOTIFICATION_DESTINATIONS"))
+	if err != nil {
+		return err
+	}
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
 		ConsolePassword:  os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
 		ConsoleEnabled:   *console,
 		ConsoleTLSCA:     caPEM,
 		AlertContextKeys: contextKeys,
+		Notifications:    notifications,
 	})
 	if err != nil {
 		return err
 	}
+	worker, cancel := context.WithCancel(ctx)
+	done := make(chan struct{})
+	defer func() { cancel(); <-done }()
+	go func() {
+		defer close(done)
+		store.RunNotifications(worker, notifications, func(err error) {
+			slog.Error("notification evaluation failed", "error", err)
+		})
+	}()
 	server := &http.Server{Addr: *listen, Handler: handler, ReadHeaderTimeout: 5 * time.Second,
 		ReadTimeout: 30 * time.Second, WriteTimeout: 30 * time.Second, IdleTimeout: 60 * time.Second}
 	return runServer(ctx, server, *cert, *key)

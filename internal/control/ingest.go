@@ -160,5 +160,10 @@ func (s *Store) saveMetrics(ctx context.Context, machine, kind, body string, now
 	if _, err := tx.ExecContext(ctx, "UPDATE machines SET last_seen = ? WHERE id = ?", now, machine); err != nil {
 		return err
 	}
+	if kind == "usage" {
+		if err := saveRemediation(ctx, tx, machine, body, now); err != nil {
+			return err
+		}
+	}
 	return tx.Commit()
 }
