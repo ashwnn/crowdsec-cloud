@@ -88,3 +88,18 @@ terminate HTTPS in a trusted reverse proxy and set `CROWDSEC_CLOUD_PUBLIC_URL`
 to its HTTPS origin so list URLs point to the proxy. Keep the cleartext
 backend private and back up the Compose `state` volume. Prefix the policy and
 feed commands above with `docker compose exec -T cloud` when using Compose.
+
+## Stock CrowdSec interoperability test
+
+On an amd64 Linux Docker host with iptables and ipset support, run
+`docker compose build && bash test-interop.sh`. The test needs OpenSSL,
+Python 3, and access to Docker Hub and GitHub release downloads. It runs a
+pinned stock Security Engine and firewall bouncer on an isolated network,
+asserts that the engine pulls both a CAPI decision and a linked blocklist over
+HTTPS with its private CA, and checks the resulting firewall entries. It also
+checks that the engine uploads a test alert. Allow up to six minutes for the
+engine's normal signal upload schedule.
+
+Use a bouncer backend that preserves CIDRs for range feeds such as DROP. In
+testing, firewall bouncer v0.0.38's nftables backend reduced a downloaded
+`/24` to its base address; its iptables/ipset backend preserves the range.
