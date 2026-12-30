@@ -78,7 +78,6 @@
 .page-heading { display: flex; justify-content: space-between; align-items: flex-end; gap: 14px; margin-bottom: 22px; }
 .page-heading h1 { margin: 0 0 4px; font-size: clamp(25px, 2.8vw, 37px); line-height: 1.13; letter-spacing: -.038em; }
 .page-heading p, .section-head p, .feed-item p { color: var(--muted); margin: 0; }
-.live-label { display: inline-flex; align-items: center; gap: 7px; white-space: nowrap; color: var(--green); font-size: 12px; }
 .button { display: inline-flex; align-items: center; justify-content: center; gap: 7px; min-height: 34px; padding: 6px 11px; border: 1px solid var(--line); border-radius: 6px; font-weight: 620; font-size: 13px; background: var(--surface); color: var(--text); touch-action: manipulation; transition: background-color 130ms, transform 120ms ease-out; white-space: nowrap; }
 .button:not(:disabled):hover { background: var(--soft); }
 .button:not(:disabled):active { transform: scale(.98); }
@@ -204,7 +203,10 @@ td.strong svg { display: inline; margin-right: 6px; color: var(--muted); }
 .node .status-aging { fill: var(--amber); }
 .node .status-stale { fill: var(--red); }
 .menu { z-index: 20; min-width: 168px; border-radius: 8px; background: var(--surface); border: 1px solid var(--line); padding: 4px; box-shadow: var(--shadow); }
-.menu [role=menuitem], .menu [role=menuitemradio], .menu [role=menuitemcheckbox] { display: flex; align-items: center; justify-content: space-between; gap: 7px; padding: 6px 8px; border-radius: 4px; cursor: default; }
+.menu [role=menuitem], .menu [role=menuitemradio], .menu [role=menuitemcheckbox] { display: flex; align-items: center; gap: 7px; padding: 6px 8px; border-radius: 4px; cursor: default; }
+.menu .appearance-label { display: flex; align-items: center; gap: 7px; }
+.menu .account-role { display: block; }
+.menu-indicator { margin-inline-start: auto; }
 .menu [data-highlighted] { color: var(--accent); background: var(--accent-soft); }
 .menu [data-disabled] { opacity: .5; }
 .menu [role=separator] { margin-block: 4px; border-top: 1px solid var(--line); }
@@ -261,7 +263,7 @@ td.strong svg { display: inline; margin-right: 6px; color: var(--muted); }
   .metric:nth-child(3) { border-left: 0; }
   .metric:nth-child(n+3) { border-top: 1px solid var(--line); }
   .metric { padding: 9px 12px; }
-  .breadcrumb > :not(strong), .live-label { display: none; }
+  .breadcrumb > :not(strong) { display: none; }
   .topbar { gap: 7px; }
   .top-actions { gap: 5px; }
   .range-trigger { padding-inline: 7px; font-size: 12px; }

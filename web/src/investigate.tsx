@@ -24,8 +24,7 @@ export function Overview() {
     void navigate({ pathname: '/alerts', search: next.toString() });
   }
   return <>
-    <PageHeading title="Security Overview" hint="Alerts, active policy, and engine health across your workspace."
-      action={<span className="live-label"><span className="status-dot" /> Control plane online</span>} />
+    <PageHeading title="Security Overview" hint="Alerts, active policy, and engine health across your workspace." />
     <Data query={query} onRetry={refresh}>{({ stats, series, range, alerts }) => <>
       <div className="signal-strip">
         <Metric label="Alerts received" value={stats.Signals} detail={rangeLabel(params)} icon={<Activity size={16} />} />

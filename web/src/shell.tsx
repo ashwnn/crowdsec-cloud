@@ -2,8 +2,8 @@ import { useEffect, useState } from 'react';
 import type { ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
-import { Activity, ArrowDownToLine, ArrowRight, CalendarClock, ChevronDown, CircleHelp, GitFork, LayoutGrid,
-  ListChecks, LogOut, Menu, Monitor, Search, Server, Settings2, Shield, ShieldOff, SunMoon, X } from 'lucide-react';
+import { Activity, ArrowDownToLine, ArrowRight, CalendarClock, Check, ChevronDown, CircleHelp, GitFork, LayoutGrid,
+  ListChecks, LogOut, Menu, Monitor, Moon, Search, Server, Settings2, Shield, ShieldOff, Sun, SunMoon, X } from 'lucide-react';
 import logo from './logo.webp';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Session } from './api';
@@ -23,7 +23,13 @@ const pages = [
   { path: '/security', label: 'Account Security', icon: Shield, group: 'Workspace Admin' },
 ] as const;
 
-type Appearance = 'system' | 'light' | 'dark';
+const appearances = [
+  { value: 'system', label: 'System', icon: Monitor },
+  { value: 'light', label: 'Light', icon: Sun },
+  { value: 'dark', label: 'Dark', icon: Moon },
+] as const;
+
+type Appearance = typeof appearances[number]['value'];
 
 function getAppearance(): Appearance {
   const stored = localStorage.getItem('cc-appearance');
@@ -95,12 +101,14 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
           <Dropdown.Root modal={false}>
             <Dropdown.Trigger asChild><Button className="avatar" aria-label={'Account: ' + session.name}>{session.name.slice(0, 2).toUpperCase()}</Button></Dropdown.Trigger>
             <Dropdown.Portal><Dropdown.Content className="menu" align="end" sideOffset={7}>
-              <Dropdown.Label>{session.name} · {session.role}</Dropdown.Label>
+              <Dropdown.Label><strong>{session.name}</strong><span className="account-role">{session.role === 'admin' ? 'Administrator' : 'Viewer'}</span></Dropdown.Label>
               <Dropdown.Item asChild><Link to="/security"><Shield size={15} aria-hidden="true" />Account Security</Link></Dropdown.Item>
               <Dropdown.Separator />
-              <Dropdown.Label><SunMoon size={15} aria-hidden="true" /> Appearance</Dropdown.Label>
+              <Dropdown.Label className="appearance-label"><SunMoon size={15} aria-hidden="true" /> Appearance</Dropdown.Label>
               <Dropdown.RadioGroup value={appearance} onValueChange={value => { if (value === 'system' || value === 'dark' || value === 'light') setAppearance(value); }}>
-                {(['system', 'light', 'dark'] as const).map(theme => <Dropdown.RadioItem key={theme} value={theme}>{theme}<Dropdown.ItemIndicator>✓</Dropdown.ItemIndicator></Dropdown.RadioItem>)}
+                {appearances.map(({ value, label, icon: Icon }) => <Dropdown.RadioItem key={value} value={value}>
+                  <Icon size={15} aria-hidden="true" />{label}<Dropdown.ItemIndicator className="menu-indicator"><Check size={14} aria-hidden="true" /></Dropdown.ItemIndicator>
+                </Dropdown.RadioItem>)}
               </Dropdown.RadioGroup>
               <Dropdown.Separator />
               <Dropdown.Item onSelect={() => void action.run(onSignOut, 'Signed out.')}><LogOut size={15} aria-hidden="true" />Sign out</Dropdown.Item>
