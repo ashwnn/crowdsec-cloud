@@ -3,7 +3,8 @@ import type { ReactNode } from 'react';
 import * as Dialog from '@radix-ui/react-dialog';
 import * as Dropdown from '@radix-ui/react-dropdown-menu';
 import { Activity, ArrowDownToLine, ArrowRight, CalendarClock, ChevronDown, CircleHelp, GitFork, LayoutGrid,
-  ListChecks, LogOut, Menu, Monitor, ScanLine, Search, Server, Settings2, Shield, ShieldOff, SunMoon, X } from 'lucide-react';
+  ListChecks, LogOut, Menu, Monitor, Search, Server, Settings2, Shield, ShieldOff, SunMoon, X } from 'lucide-react';
+import logo from './logo.webp';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
 import type { Session } from './api';
 import { Button, Feedback, useAction } from './ui';
@@ -30,8 +31,8 @@ function getAppearance(): Appearance {
 }
 
 export function Brand() {
-  return <div className="brand"><div className="brand-icon"><ScanLine size={22} aria-hidden="true" /></div>
-    <div><strong>CrowdSec Cloud</strong><span>Local control plane</span></div></div>;
+  return <div className="brand"><img className="brand-icon" src={logo} width={35} height={35} alt="" />
+    <strong>CrowdSec Cloud</strong></div>;
 }
 
 export function Shell({ session, children, onSignOut }: { session: Session; children: ReactNode; onSignOut: () => Promise<void> }) {
@@ -71,7 +72,6 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
     <a className="skip-link" href="#workspace">Skip to content</a>
     <aside className="sidebar"><Link to="/" className="brand-link"><Brand /></Link>
       {navigation}
-      <div className="sidebar-footer"><span className="status-dot" />Self-hosted workspace</div>
     </aside>
     <div className="main-frame">
       <header className="topbar">

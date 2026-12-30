@@ -56,10 +56,8 @@
 .app-shell { min-height: 100dvh; display: grid; grid-template-columns: 218px minmax(0, 1fr); }
 .sidebar { position: sticky; top: 0; align-self: start; height: 100dvh; display: flex; flex-direction: column; padding: 18px 12px; overflow: auto; background: var(--sidebar); border-right: 1px solid var(--line); }
 .brand { display: flex; align-items: center; gap: 10px; min-width: 0; }
-.brand-icon { display: grid; place-items: center; width: 35px; height: 35px; flex: none; color: white; border-radius: 9px; background: #315bc6; }
-.brand strong, .brand span { display: block; white-space: nowrap; }
-.brand strong { font-weight: 700; letter-spacing: -.025em; }
-.brand span { color: var(--muted); font-size: 11px; }
+.brand-icon { flex: none; border-radius: 9px; }
+.brand strong { font-weight: 700; letter-spacing: -.025em; white-space: nowrap; }
 .brand-link { padding: 3px 6px; display: block; }
 .nav-group { margin-top: 26px; }
 .nav-group p, .eyebrow { font-size: 11px; color: var(--quiet); font-weight: 650; letter-spacing: .1em; text-transform: uppercase; }
@@ -67,7 +65,6 @@
 .nav-group a { display: flex; align-items: center; gap: 10px; padding: 8px; border-radius: 6px; color: var(--muted); font-weight: 550; }
 .nav-group a:hover { background: var(--soft); color: var(--text); }
 .nav-group a[aria-current=page] { background: var(--accent-soft); color: var(--accent); }
-.sidebar-footer { display: flex; align-items: center; gap: 8px; margin-top: auto; padding: 24px 6px 3px; color: var(--muted); font-size: 12px; }
 .status-dot { display: inline-block; flex: none; width: 7px; height: 7px; border-radius: 50%; background: var(--green); }
 .topbar { position: sticky; top: 0; z-index: 5; display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 10px 24px; min-height: 58px; background: var(--surface); border-bottom: 1px solid var(--line); }
 .breadcrumb, .top-actions { display: flex; align-items: center; gap: 9px; color: var(--muted); }
