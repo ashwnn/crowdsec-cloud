@@ -35,7 +35,7 @@ type streamResponse struct {
 func (a *api) stream(w http.ResponseWriter, r *http.Request, machine string) {
 	query := r.URL.Query()
 	now := time.Now().UTC().Truncate(time.Second)
-	links, err := a.links(now, query.Get("additional_pull") != "false")
+	links, err := a.links(r.Context(), machine, now, query.Get("additional_pull") != "false")
 	if err != nil {
 		failure(w, err)
 		return
@@ -61,7 +61,7 @@ func (s *Store) streamDiff(ctx context.Context, machine string, now time.Time, s
 	}
 	active := make(map[string]int64)
 	if community {
-		active, err = activeBans(ctx, tx, now.Unix())
+		active, err = engineBans(ctx, tx, machine, now.Unix())
 		if err != nil {
 			return streamResponse{}, err
 		}
@@ -92,6 +92,10 @@ func expiries(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[s
 }
 
 func activeBans(ctx context.Context, tx *sql.Tx, now int64) (map[string]int64, error) {
+	return engineBans(ctx, tx, "", now)
+}
+
+func engineBans(ctx context.Context, tx *sql.Tx, machine string, now int64) (map[string]int64, error) {
 	active, err := expiries(ctx, tx, correlatedBans, now-int64(reputationWindow/time.Second), now, now)
 	if err != nil {
 		return nil, err
@@ -102,6 +106,16 @@ func activeBans(ctx context.Context, tx *sql.Tx, now int64) (map[string]int64, e
 	}
 	for value, expiry := range manual {
 		active[value] = expiry
+	}
+	if machine != "" {
+		scoped, err := expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM targeted_bans
+			WHERE expires_at > ? AND `+engineTargetCondition+` GROUP BY value`, now, machine, machine)
+		if err != nil {
+			return nil, err
+		}
+		for value, expiry := range scoped {
+			active[value] = max(active[value], expiry)
+		}
 	}
 	allow, err := expiries(ctx, tx, "SELECT value, expires_at FROM policy WHERE action = 'allow' AND expires_at > ?", now)
 	if err != nil {

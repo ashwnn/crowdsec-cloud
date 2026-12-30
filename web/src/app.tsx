@@ -10,6 +10,7 @@ import { emptySchema } from './schema';
 import { AlertIP, Alerts, Overview, TopologyPage } from './investigate';
 import { Fleet, Policies, Feeds } from './operations';
 import { Settings, Security } from './settings';
+import { EngineDetail } from './engine';
 
 const challengeSchema = z.object({ csrf: z.string() });
 
@@ -29,6 +30,7 @@ export function App() {
       <Route path="alerts" element={<Alerts />} />
       <Route path="alerts/ip/:ip" element={<AlertIP />} />
       <Route path="fleet" element={<Fleet session={session} />} />
+      <Route path="fleet/:id" element={<EngineDetail session={session} />} />
       <Route path="decisions" element={<Policies page="decisions" session={session} />} />
       <Route path="allowlists" element={<Policies page="allowlists" session={session} />} />
       <Route path="blocklists" element={<Feeds session={session} />} />

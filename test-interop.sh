@@ -60,8 +60,18 @@ import sqlite3
 import sys
 import time
 with sqlite3.connect(sys.argv[1]) as db:
+    db.execute("INSERT INTO engine_tags VALUES (?, ?)", ("stock-engine", "interop"))
+    db.execute("INSERT INTO targeted_bans VALUES (?, ?, ?, ?)",
+               ("tag:interop", "192.0.2.13", int(time.time()) + 3600, "interop"))
+    db.execute("INSERT INTO targeted_bans VALUES (?, ?, ?, ?)",
+               ("tag:other", "192.0.2.14", int(time.time()) + 3600, "interop"))
     db.execute("INSERT INTO feed_entries VALUES (?, ?, ?)",
                ("interop", "198.51.100.0/24", int(time.time()) + 3600))
+    db.execute("INSERT INTO scoped_feeds VALUES (?), (?)", ("interop", "other"))
+    db.execute("INSERT INTO feed_targets VALUES (?, ?), (?, ?)",
+               ("interop", "engine:stock-engine", "other", "tag:other"))
+    db.execute("INSERT INTO feed_entries VALUES (?, ?, ?)",
+               ("other", "203.0.113.0/24", int(time.time()) + 3600))
 PY
 
 curl -fsSL "https://github.com/crowdsecurity/cs-firewall-bouncer/releases/download/$bouncer_release/crowdsec-firewall-bouncer-linux-amd64.tgz" \
@@ -92,7 +102,9 @@ lapi_has_both() {
         exit 1
     fi
     decisions=$(docker exec "$engine" cscli decisions list --all -o json 2>/dev/null) || return 1
-    [[ "$decisions" == *192.0.2.12* && "$decisions" == *198.51.100.0/24* ]]
+    [[ "$decisions" == *192.0.2.12* && "$decisions" == *192.0.2.13* &&
+       "$decisions" == *198.51.100.0/24* && "$decisions" != *192.0.2.14* &&
+       "$decisions" != *203.0.113.0/24* ]]
 }
 inject_signal() {
     docker exec "$engine" sh -ec '
@@ -103,6 +115,7 @@ inject_signal() {
 retry 30 inject_signal
 retry 40 lapi_has_both
 echo 'Stock CrowdSec fetched the stream ban and linked blocklist through the private CA.'
+echo 'Stock CrowdSec received matching engine/tag rules and excluded rules for another tag.'
 docker exec "$engine" cscli bouncers add interop -o raw > "$work/bouncer.key" 2>/dev/null
 {
     printf 'mode: iptables\nupdate_frequency: 2s\nlog_mode: stdout\nlog_level: info\n'

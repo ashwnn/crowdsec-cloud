@@ -81,7 +81,7 @@ func TestWatcherAuth(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	afterRestart := &api{key: key}
+	afterRestart := &api{key: key, store: s}
 	testRoute := afterRestart.machine(func(w http.ResponseWriter, r *http.Request, id string) {
 		if id != "edge-01" {
 			t.Errorf("unexpected subject %q", id)

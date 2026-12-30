@@ -9,6 +9,7 @@ import (
 type watcherStatus struct {
 	Name, Status, Reported string
 	Age, Trend             string
+	DisplayName, State     string
 	Alerts                 int
 }
 
@@ -18,12 +19,12 @@ type recentAlert struct {
 }
 
 func (s *Store) consoleWatchers(ctx context.Context, now time.Time, limit int) ([]watcherStatus, error) {
-	return consoleRows(ctx, s.db, `SELECT m.id, COALESCE(MAX(r.received_at), 0) AS seen
+	return consoleRows(ctx, s.db, `SELECT m.id, m.display_name, m.state, COALESCE(MAX(r.received_at), 0) AS seen
 		FROM machines m LEFT JOIN metrics r ON r.machine = m.id
 		GROUP BY m.id ORDER BY seen DESC, m.id LIMIT ?`, func(row *sql.Rows) (watcherStatus, error) {
 		var item watcherStatus
 		var seen int64
-		err := row.Scan(&item.Name, &seen)
+		err := row.Scan(&item.Name, &item.DisplayName, &item.State, &seen)
 		item.Status = "Awaiting metrics"
 		item.Age = "unknown"
 		if seen != 0 {

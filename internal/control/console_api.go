@@ -23,6 +23,8 @@ func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
 		mux.HandleFunc("POST /api/console/"+page, a.consoleAPIAccess(true, a.consoleAPIPolicy(page)))
 	}
 	mux.HandleFunc("POST /api/console/fleet", a.consoleAPIAccess(true, a.consoleAPIAgent))
+	mux.HandleFunc("GET /api/console/fleet/{id}", a.consoleAPIAccess(false, a.engineDetail))
+	mux.HandleFunc("POST /api/console/fleet/{id}", a.consoleAPIAccess(true, a.engineChange))
 	mux.HandleFunc("GET /api/console/fleet/ca.crt", a.consoleAPIAccess(true, a.consoleAgentCA))
 	mux.HandleFunc("GET /api/console/settings", a.consoleAPIAccess(true, a.consoleAPISettings))
 	mux.HandleFunc("POST /api/console/settings", a.consoleAPIAccess(true, a.consoleAPIChangeSettings))

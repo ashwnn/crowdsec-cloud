@@ -180,6 +180,28 @@ CREATE TABLE signal_context (
 	PRIMARY KEY (machine, signal_id),
 	FOREIGN KEY (machine, signal_id) REFERENCES signals(machine, id) ON DELETE CASCADE
 );
+`, `
+ALTER TABLE machines ADD COLUMN display_name TEXT NOT NULL DEFAULT '';
+ALTER TABLE machines ADD COLUMN credential_epoch TEXT NOT NULL DEFAULT '';
+ALTER TABLE machines ADD COLUMN state TEXT NOT NULL DEFAULT 'active' CHECK(state IN ('active','revoked','archived'));
+CREATE TABLE engine_tags (
+	machine TEXT NOT NULL REFERENCES machines(id) ON DELETE CASCADE,
+	tag TEXT NOT NULL,
+	PRIMARY KEY (machine, tag)
+);
+CREATE TABLE targeted_bans (
+	target TEXT NOT NULL,
+	value TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	reason TEXT NOT NULL,
+	PRIMARY KEY (target, value)
+);
+CREATE TABLE feed_targets (
+	feed TEXT NOT NULL,
+	target TEXT NOT NULL,
+	PRIMARY KEY (feed, target)
+);
+CREATE TABLE scoped_feeds (feed TEXT PRIMARY KEY);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {
@@ -226,7 +248,7 @@ func (s *Store) createMachine(ctx context.Context, id string, hash []byte, actor
 		return err
 	}
 	defer tx.Rollback()
-	res, err := tx.ExecContext(ctx, "INSERT INTO machines (id, password_hash, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", id, hash, time.Now().Unix())
+	res, err := tx.ExecContext(ctx, "INSERT INTO machines (id, password_hash, created_at, credential_epoch) VALUES (?, ?, ?, ?) ON CONFLICT DO NOTHING", id, hash, time.Now().Unix(), randomConsoleToken())
 	if err != nil {
 		return err
 	}

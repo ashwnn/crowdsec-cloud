@@ -6,7 +6,7 @@ export function rows<T extends z.ZodType>(item: T) {
 }
 
 const alert = z.object({ Value: s, Scenario: s, Watcher: s, Reported: s, Exit: b, context: z.record(s, z.array(s)).optional() });
-const watcher = z.object({ Name: s, Status: s, Reported: s, Age: s, Trend: s, Alerts: n });
+const watcher = z.object({ Name: s, DisplayName: s, State: s, Status: s, Reported: s, Age: s, Trend: s, Alerts: n });
 const rank = z.object({ Name: s, Count: n, Width: n });
 const setting = z.object({ Name: s, Detail: s, Date: s });
 const policy = z.object({ Value: s, Reason: s, Expiry: s, Manual: b });
@@ -25,6 +25,10 @@ export const overviewSchema = z.object({ stats: statistic, watchers: rows(watche
   range: z.object({ start: n, end: n, step: n }),
 });
 export const fleetSchema = z.object({ watchers: rows(watcher), agentConfigured: b, agentCA: b, agentLoopback: b });
+const engineRule = z.object({ Target: s, Value: s, Reason: s, Expiry: s });
+export const engineSchema = z.object({ id: s, name: s, state: z.enum(['active', 'revoked', 'archived']), version: s, health: s,
+  lastSeen: s, tags: rows(s), bans: rows(engineRule), subscriptions: rows(engineRule),
+});
 const facet = z.object({ value: s, count: n });
 export const alertsSchema = z.object({ alerts: rows(alert), page: n, hasNext: b,
   facets: z.object({ scenario: rows(facet), machine: rows(facet) }) });

@@ -99,7 +99,8 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		replyError(w, http.StatusBadRequest, "too many scenarios")
 		return
 	}
-	if err := a.authenticate(r.Context(), req); err != nil {
+	epoch, err := a.authenticate(r.Context(), req)
+	if err != nil {
 		if errors.Is(err, errInvalidCredentials) {
 			replyError(w, http.StatusUnauthorized, "invalid credentials")
 		} else {
@@ -107,33 +108,41 @@ func (a *api) login(w http.ResponseWriter, r *http.Request) {
 		}
 		return
 	}
-	a.issue(w, req.MachineID)
+	a.issue(w, req.MachineID, epoch)
 }
 
-func (a *api) authenticate(ctx context.Context, req watcherRequest) error {
+func (a *api) authenticate(ctx context.Context, req watcherRequest) (string, error) {
 	var hash []byte
-	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash FROM machines WHERE id = ?", req.MachineID).Scan(&hash)
+	var epoch string
+	err := a.store.db.QueryRowContext(ctx, "SELECT password_hash, credential_epoch FROM machines WHERE id = ? AND state = 'active'", req.MachineID).Scan(&hash, &epoch)
 	if errors.Is(err, sql.ErrNoRows) {
 		hash = a.dummyHash
 	} else if err != nil {
-		return err
+		return "", err
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(req.Password)) != nil || errors.Is(err, sql.ErrNoRows) {
-		return errInvalidCredentials
+		return "", errInvalidCredentials
 	}
 	scenarios, err := json.Marshal(req.Scenarios)
 	if err != nil {
-		return err
+		return "", err
 	}
-	_, err = a.store.db.ExecContext(ctx, "UPDATE machines SET last_seen = ?, scenarios = ? WHERE id = ?", time.Now().Unix(), string(scenarios), req.MachineID)
-	return err
+	result, err := a.store.db.ExecContext(ctx, "UPDATE machines SET last_seen = ?, scenarios = ? WHERE id = ? AND credential_epoch = ? AND state = 'active'", time.Now().Unix(), string(scenarios), req.MachineID, epoch)
+	if err != nil {
+		return "", err
+	}
+	n, err := result.RowsAffected()
+	if n == 0 && err == nil {
+		err = errInvalidCredentials
+	}
+	return epoch, err
 }
 
-func (a *api) issue(w http.ResponseWriter, machine string) {
+func (a *api) issue(w http.ResponseWriter, machine, epoch string) {
 	now := time.Now().UTC().Truncate(time.Second)
 	exp := now.Add(tokenTTL)
 	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
-		Issuer: issuer, Subject: machine, Audience: jwt.ClaimStrings{watcherAudience},
+		Issuer: issuer, Subject: machine, Audience: jwt.ClaimStrings{watcherAudience}, ID: epoch,
 		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp),
 	})
 	token, err := tok.SignedString(a.key)
@@ -151,8 +160,25 @@ func (a *api) machine(next func(http.ResponseWriter, *http.Request, string)) htt
 			replyError(w, http.StatusUnauthorized, "invalid access token")
 			return
 		}
+		if !a.activeMachine(w, r, claims.Subject, claims.ID) {
+			return
+		}
 		next(w, r, claims.Subject)
 	}
+}
+
+func (a *api) activeMachine(w http.ResponseWriter, r *http.Request, machine, epoch string) bool {
+	var known bool
+	err := a.store.db.QueryRowContext(r.Context(), `SELECT EXISTS(SELECT 1 FROM machines
+		WHERE id = ? AND credential_epoch = ? AND state = 'active')`, machine, epoch).Scan(&known)
+	if err != nil {
+		failure(w, err)
+		return false
+	}
+	if !known {
+		replyError(w, http.StatusUnauthorized, "engine access is no longer active")
+	}
+	return known
 }
 
 func (a *api) parseToken(raw, audience string) (*jwt.RegisteredClaims, error) {

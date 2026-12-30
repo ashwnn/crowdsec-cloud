@@ -167,6 +167,13 @@ fields. Do not opt in to credentials, request bodies, or other sensitive fields.
 Turning collection off does not remove context already stored; retention removes
 it along with its alert.
 
+Open an engine in **Fleet** to set its name and tags, rotate or revoke its
+credentials, archive it, or delete its history. Targeted bans and feed
+subscriptions can match a specific engine or all engines with one tag.
+Adding a subscription scopes that feed to its subscribers; a scoped feed with
+no subscribers is no longer delivered. Decisions already downloaded by an
+engine may remain in its LAPI until the next refresh or their expiry.
+
 Docker Compose builds and embeds the console automatically. For a native
 build, use Node 24 and build the frontend before compiling Go:
 
