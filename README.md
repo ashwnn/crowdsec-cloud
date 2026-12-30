@@ -157,6 +157,16 @@ them.
 
 ## Console accounts and automation
 
+The alert explorer supports CIDRs, scenario and engine facets, and CSV exports
+of up to 10,000 rows from the selected time range. Exports omit context fields.
+To prune alerts at startup and hourly, set `CROWDSEC_CLOUD_ALERT_RETENTION`
+(for example `2160h` for 90 days, minimum `24h`). Unset means no pruning.
+Alert context is not collected by default. Set `CROWDSEC_CLOUD_ALERT_CONTEXT_KEYS`
+to a comma-separated list of exact upstream context keys to retain only those
+fields. Do not opt in to credentials, request bodies, or other sensitive fields.
+Turning collection off does not remove context already stored; retention removes
+it along with its alert.
+
 Docker Compose builds and embeds the console automatically. For a native
 build, use Node 24 and build the frontend before compiling Go:
 

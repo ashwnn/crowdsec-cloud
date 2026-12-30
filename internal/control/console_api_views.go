@@ -17,9 +17,6 @@ func (a *api) consoleAPIPage(page string) func(http.ResponseWriter, *http.Reques
 		case "overview":
 			a.consoleAPIOverview(w, r)
 			return
-		case "alerts":
-			a.consoleAPIAlerts(w, r)
-			return
 		case "fleet":
 			watchers, loadErr := a.store.consoleWatchers(ctx, now, 100)
 			err = loadErr
@@ -49,22 +46,6 @@ func (a *api) consoleAPIPage(page string) func(http.ResponseWriter, *http.Reques
 		}
 		reply(w, http.StatusOK, data)
 	}
-}
-
-func (a *api) consoleAPIAlerts(w http.ResponseWriter, r *http.Request) {
-	now := time.Now()
-	tr, ok := consoleTimeRange(r, now)
-	if !ok {
-		replyError(w, http.StatusBadRequest, "invalid time range")
-		return
-	}
-	q := r.URL.Query()
-	alerts, err := a.store.consoleAlertsInRange(r.Context(), now, q.Get("scenario"), q.Get("watcher"), q.Get("source"), tr.Start, tr.End, 50)
-	if err != nil {
-		failure(w, err)
-		return
-	}
-	reply(w, http.StatusOK, map[string]any{"alerts": alerts})
 }
 
 func (a *api) consoleAPIPolicy(page string) func(http.ResponseWriter, *http.Request, consoleIdentity) {

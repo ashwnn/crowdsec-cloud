@@ -7,7 +7,7 @@ import { RequestError, send, sessionSchema, useQuery, request } from './api';
 import { Shell, Brand } from './shell';
 import { Button, Data, Feedback, Field, Loading, PageHeading, useAction, fields } from './ui';
 import { emptySchema } from './schema';
-import { Alerts, Overview, TopologyPage } from './investigate';
+import { AlertIP, Alerts, Overview, TopologyPage } from './investigate';
 import { Fleet, Policies, Feeds } from './operations';
 import { Settings, Security } from './settings';
 
@@ -27,6 +27,7 @@ export function App() {
       <Route index element={<Overview />} />
       <Route path="login" element={<Navigate to="/" replace />} />
       <Route path="alerts" element={<Alerts />} />
+      <Route path="alerts/ip/:ip" element={<AlertIP />} />
       <Route path="fleet" element={<Fleet session={session} />} />
       <Route path="decisions" element={<Policies page="decisions" session={session} />} />
       <Route path="allowlists" element={<Policies page="allowlists" session={session} />} />

@@ -1,9 +1,9 @@
 import { useState } from 'react';
 import { Activity, ArrowRight, Database, Filter, GitFork, Network, ShieldCheck } from 'lucide-react';
-import { Link, useNavigate, useSearchParams } from 'react-router-dom';
+import { Link, useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import { useQuery } from './api';
 import { AlertVolume, DeliveryFlow, Origins, WorldMap } from './charts';
-import { alertsSchema, overviewSchema, topologySchema } from './schema';
+import { alertIPSchema, alertsSchema, overviewSchema, topologySchema } from './schema';
 import type { Alert, Rank } from './schema';
 import { Button, Data, Empty, Field, PageHeading, Section, Table, count, fields } from './ui';
 import { preserveRange, rangeLabel } from './time';
@@ -73,8 +73,10 @@ export function Alerts() {
   const [params, setParams] = useSearchParams();
   const { query, refresh } = useQuery('alerts?' + params, alertsSchema);
   return <>
-    <PageHeading title="Alert explorer" hint="Investigate signals received from your security engines." />
+    <PageHeading title="Alert explorer" hint="Investigate signals received from your security engines."
+      action={<a className="button" href={'/api/console/alerts/export.csv?' + params}>Export CSV</a>} />
     <Section title="Signals" hint={rangeLabel(params)}>
+      <Data query={query} onRetry={refresh}>{data => <>
       <form className="tool-row" key={params.toString()} onSubmit={event => {
         event.preventDefault();
         const next = preserveRange(params);
@@ -82,21 +84,75 @@ export function Alerts() {
         setParams(next);
       }}>
         <Field label="Source IP or range" name="source" defaultValue={params.get('source') ?? ''} spellCheck={false} />
-        <Field label="Scenario" name="scenario" defaultValue={params.get('scenario') ?? ''} spellCheck={false} />
-        <Field label="Engine" name="watcher" defaultValue={params.get('watcher') ?? ''} spellCheck={false} />
+        <Facet name="scenario" label="Scenario" values={data.facets.scenario} selected={params.get('scenario') ?? ''} />
+        <Facet name="watcher" label="Engine" values={data.facets.machine} selected={params.get('watcher') ?? ''} />
         <Button><Filter size={15} aria-hidden="true" />Filter</Button>
         <Button type="button" onClick={() => setParams(preserveRange(params))}>Clear</Button>
       </form>
-      <Data query={query} onRetry={refresh}>{data => <AlertTable alerts={data.alerts} />}</Data>
+      <AlertTable alerts={data.alerts} />
+      <AlertPagination page={data.page} hasNext={data.hasNext} />
+      </>}</Data>
     </Section>
   </>;
 }
 
+function Facet({ name, label, values, selected }: { name: string; label: string; values: { value: string; count: number }[]; selected: string }) {
+  return <label className="field">{label}<select name={name} defaultValue={selected}>
+    <option value="">All</option>
+    {selected && !values.some(item => item.value === selected) && <option>{selected}</option>}
+    {values.map(item => <option key={item.value} value={item.value}>{item.value} ({item.count})</option>)}
+  </select></label>;
+}
+
+function AlertPagination({ page, hasNext }: { page: number; hasNext: boolean }) {
+  const [params, setParams] = useSearchParams();
+  function go(next: number) {
+    const query = new URLSearchParams(params);
+    query.set('page', String(next));
+    setParams(query);
+  }
+  return <div className="pagination section-foot">
+    <Button disabled={page <= 1} onClick={() => go(page - 1)}>Previous</Button>
+    <span className="muted">Page {page}</span>
+    <Button disabled={!hasNext} onClick={() => go(page + 1)}>Next</Button>
+  </div>;
+}
+
+export function AlertIP() {
+  const { ip } = useParams();
+  const [params] = useSearchParams();
+  const { query, refresh } = useQuery('alerts/ip/' + encodeURIComponent(ip ?? '') + '?' + params, alertIPSchema);
+  return <>
+    <PageHeading title={ip ?? 'IP investigation'} hint="Investigate activity and active policy involving this address."
+      action={<Link className="button" to={{ pathname: '/alerts', search: preserveRange(params).toString() }}>Back to alerts</Link>} />
+    <Data query={query} onRetry={refresh}>{data => <>
+      <Section title="Feed membership" hint="Enabled feeds with a matching address or range.">
+        {data.feeds.length ? <ul className="section-foot">{data.feeds.map(feed => <li key={feed}>{feed === 'tor-exits' ? 'Tor exit' : feed}</li>)}</ul> : <Empty>No active feed matches.</Empty>}
+      </Section>
+      <Section title="Active decisions">
+        {data.decisions.length ? <Table columns={['Target', 'Origin', 'Expiry (UTC)']}>{data.decisions.map(item =>
+          <tr key={item.Value}><td>{item.Value}</td><td>{item.Reason}</td><td>{item.Expiry}</td></tr>)}</Table> : <Empty>No active bans covering this address.</Empty>}
+      </Section>
+      <Section title="Scenarios and engines" hint={rangeLabel(params)}>
+        <div className="section-foot"><p>Scenarios: {data.facets.scenario.map(item => `${item.value} (${item.count})`).join(', ') || 'None'}</p>
+          <p>Engines: {data.facets.machine.map(item => `${item.value} (${item.count})`).join(', ') || 'None'}</p></div>
+      </Section>
+      <Section title="Timeline"><AlertTable alerts={data.alerts} /><AlertPagination page={data.page} hasNext={data.hasNext} /></Section>
+    </>}</Data>
+  </>;
+}
+
 function AlertTable({ alerts }: { alerts: Alert[] }) {
+  const [params] = useSearchParams();
+  const includeContext = alerts.some(alert => alert.context);
   if (!alerts.length) return <Empty>No matching alerts. Try a different filter or time range.</Empty>;
-  return <Table columns={['Source', 'Scenario', 'Engine', 'Received (UTC)']}>{alerts.map((alert, index) => <tr key={alert.Value + alert.Reported + index}>
-    <td><code>{alert.Value}</code>{alert.Exit && <span className="pill">Tor exit</span>}</td>
+  const columns = ['Source', 'Scenario', 'Engine', 'Received (UTC)'];
+  if (includeContext) columns.push('Context');
+  return <Table columns={columns}>{alerts.map((alert, index) => <tr key={alert.Value + alert.Reported + index}>
+    <td>{alert.Value.includes('/') ? <code>{alert.Value}</code> : <Link className="text-link" to={{ pathname: '/alerts/ip/' + encodeURIComponent(alert.Value), search: preserveRange(params).toString() }}><code>{alert.Value}</code></Link>}
+      {alert.Exit && <span className="pill">Tor exit</span>}</td>
     <td>{alert.Scenario}</td><td>{alert.Watcher}</td><td className="muted">{alert.Reported}</td>
+    {includeContext && <td>{Object.entries(alert.context ?? {}).map(([key, values]) => <div key={key}>{key}: {values.join(', ')}</div>)}</td>}
   </tr>)}</Table>;
 }
 

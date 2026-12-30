@@ -172,6 +172,14 @@ WHEN OLD.role = 'admin' AND OLD.disabled = 0
 BEGIN
 	SELECT RAISE(ABORT, 'last active administrator');
 END;
+`, `
+CREATE TABLE signal_context (
+	machine TEXT NOT NULL,
+	signal_id TEXT NOT NULL,
+	fields TEXT NOT NULL,
+	PRIMARY KEY (machine, signal_id),
+	FOREIGN KEY (machine, signal_id) REFERENCES signals(machine, id) ON DELETE CASCADE
+);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

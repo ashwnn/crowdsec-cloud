@@ -18,7 +18,11 @@ type signal struct {
 	Scenario string `json:"scenario"`
 	StartAt  string `json:"start_at"`
 	StopAt   string `json:"stop_at"`
-	Source   struct {
+	Context  []struct {
+		Key   string `json:"key"`
+		Value string `json:"value"`
+	} `json:"context"`
+	Source struct {
 		IP      string `json:"ip"`
 		Range   string `json:"range"`
 		Value   string `json:"value"`
@@ -63,7 +67,7 @@ func (a *api) signals(w http.ResponseWriter, r *http.Request, machine string) {
 		replyError(w, http.StatusBadRequest, "maximum 200 signals per request")
 		return
 	}
-	n, err := a.store.saveSignals(r.Context(), machine, batch, time.Now())
+	n, err := a.store.saveSignals(r.Context(), machine, batch, time.Now(), a.config.AlertContextKeys)
 	if err != nil {
 		failure(w, err)
 		return
@@ -71,7 +75,7 @@ func (a *api) signals(w http.ResponseWriter, r *http.Request, machine string) {
 	reply(w, http.StatusOK, map[string]any{"message": "accepted", "accepted": n})
 }
 
-func (s *Store) saveSignals(ctx context.Context, machine string, batch []signal, now time.Time) (int64, error) {
+func (s *Store) saveSignals(ctx context.Context, machine string, batch []signal, now time.Time, contextKeys []string) (int64, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -95,6 +99,9 @@ func (s *Store) saveSignals(ctx context.Context, machine string, batch []signal,
 		total += n
 		if n != 0 {
 			if err := saveSourceMetadata(ctx, tx, machine, alert, value); err != nil {
+				return 0, err
+			}
+			if err := saveSignalContext(ctx, tx, machine, alert, value, contextKeys); err != nil {
 				return 0, err
 			}
 		}

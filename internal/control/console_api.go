@@ -13,7 +13,10 @@ func (a *api) consoleAPIRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /api/console/login", a.consoleAPISignIn)
 	mux.HandleFunc("GET /api/console/session", a.consoleAPIAccess(false, a.consoleAPIIdentity))
 	mux.HandleFunc("POST /api/console/logout", a.consoleAPIAccess(false, a.consoleAPISignOut))
-	for _, page := range []string{"overview", "fleet", "alerts", "decisions", "allowlists", "feeds", "topology"} {
+	mux.HandleFunc("GET /api/console/alerts", a.consoleAPIAccess(false, a.alertInvestigation))
+	mux.HandleFunc("GET /api/console/alerts/export.csv", a.consoleAPIAccess(false, a.alertExport))
+	mux.HandleFunc("GET /api/console/alerts/ip/{ip}", a.consoleAPIAccess(false, a.alertIP))
+	for _, page := range []string{"overview", "fleet", "decisions", "allowlists", "feeds", "topology"} {
 		mux.HandleFunc("GET /api/console/"+page, a.consoleAPIAccess(false, a.consoleAPIPage(page)))
 	}
 	for _, page := range []string{"decisions", "allowlists", "feeds"} {

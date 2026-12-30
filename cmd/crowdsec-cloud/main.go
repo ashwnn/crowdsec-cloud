@@ -13,6 +13,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -138,11 +139,48 @@ func serve(ctx context.Context, args []string) error {
 		return err
 	}
 	defer store.Close()
+	if raw := os.Getenv("CROWDSEC_CLOUD_ALERT_RETENTION"); raw != "" {
+		retention, err := time.ParseDuration(raw)
+		if err != nil || retention < 24*time.Hour {
+			return errors.New("CROWDSEC_CLOUD_ALERT_RETENTION must be a duration of at least 24h")
+		}
+		if err := store.PruneAlerts(ctx, time.Now().Add(-retention)); err != nil {
+			return err
+		}
+		pruning, cancel := context.WithCancel(ctx)
+		done := make(chan struct{})
+		defer func() { cancel(); <-done }()
+		go func() {
+			defer close(done)
+			ticker := time.NewTicker(time.Hour)
+			defer ticker.Stop()
+			for {
+				select {
+				case now := <-ticker.C:
+					if err := store.PruneAlerts(pruning, now.Add(-retention)); err != nil && pruning.Err() == nil {
+						slog.Error("alert pruning failed", "error", err)
+					}
+				case <-pruning.Done():
+					return
+				}
+			}
+		}()
+	}
+	var contextKeys []string
+	for _, key := range strings.Split(os.Getenv("CROWDSEC_CLOUD_ALERT_CONTEXT_KEYS"), ",") {
+		if key := strings.TrimSpace(key); key != "" {
+			if len(key) > 64 || len(contextKeys) == 16 {
+				return errors.New("CROWDSEC_CLOUD_ALERT_CONTEXT_KEYS accepts up to 16 keys of at most 64 bytes")
+			}
+			contextKeys = append(contextKeys, key)
+		}
+	}
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
-		ConsolePassword: os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
-		ConsoleEnabled:  *console,
-		ConsoleTLSCA:    caPEM,
+		ConsolePassword:  os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
+		ConsoleEnabled:   *console,
+		ConsoleTLSCA:     caPEM,
+		AlertContextKeys: contextKeys,
 	})
 	if err != nil {
 		return err

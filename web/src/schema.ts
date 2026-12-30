@@ -5,7 +5,7 @@ export function rows<T extends z.ZodType>(item: T) {
   return z.array(item).nullable().transform(list => list ?? []);
 }
 
-const alert = z.object({ Value: s, Scenario: s, Watcher: s, Reported: s, Exit: b });
+const alert = z.object({ Value: s, Scenario: s, Watcher: s, Reported: s, Exit: b, context: z.record(s, z.array(s)).optional() });
 const watcher = z.object({ Name: s, Status: s, Reported: s, Age: s, Trend: s, Alerts: n });
 const rank = z.object({ Name: s, Count: n, Width: n });
 const setting = z.object({ Name: s, Detail: s, Date: s });
@@ -25,7 +25,10 @@ export const overviewSchema = z.object({ stats: statistic, watchers: rows(watche
   range: z.object({ start: n, end: n, step: n }),
 });
 export const fleetSchema = z.object({ watchers: rows(watcher), agentConfigured: b, agentCA: b, agentLoopback: b });
-export const alertsSchema = z.object({ alerts: rows(alert) });
+const facet = z.object({ value: s, count: n });
+export const alertsSchema = z.object({ alerts: rows(alert), page: n, hasNext: b,
+  facets: z.object({ scenario: rows(facet), machine: rows(facet) }) });
+export const alertIPSchema = alertsSchema.extend({ ip: s, feeds: rows(s), torExit: b, decisions: rows(policy) });
 export const policySchema = z.object({ policies: rows(policy) });
 export const feedSchema = z.object({ feeds: rows(feed), entries: z.object({ Feed: s, Search: s, Previous: n, Next: n, Number: n, Entries: rows(setting) }) });
 export const topologySchema = z.object({ topology });

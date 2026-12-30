@@ -20,6 +20,7 @@ type Config struct {
 	ConsolePassword   string
 	ConsoleEnabled    bool
 	ConsoleTLSCA      []byte
+	AlertContextKeys  []string
 }
 
 type api struct {
