@@ -6,7 +6,10 @@ import { Activity, ArrowDownToLine, ArrowRight, CalendarClock, Check, ChevronDow
   ListChecks, LogOut, Menu, Monitor, Moon, Search, Server, Settings2, Shield, ShieldOff, Sun, SunMoon, X } from 'lucide-react';
 import logo from './logo.webp';
 import { Link, NavLink, useLocation, useNavigate, useSearchParams } from 'react-router-dom';
+import { useQuery } from './api';
 import type { Session } from './api';
+import { breadcrumbs } from './breadcrumbs';
+import { engineSchema } from './schema';
 import { Button, Feedback, useAction } from './ui';
 import { periods, preserveRange, rangeLabel, withPeriod } from './time';
 
@@ -48,9 +51,10 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
   const location = useLocation();
   const range = preserveRange(params).toString();
   const allowed = pages.filter(page => page.path !== '/settings' || session.role === 'admin');
-  const page = allowed.find(item => item.path === location.pathname);
+  const primary = allowed.find(item => item.path === '/' + (location.pathname.split('/')[1] ?? ''));
+  const crumbs = breadcrumbs(location.pathname, params, allowed);
   const action = useAction();
-  const label = page?.label ?? 'Console';
+  const label = crumbs.at(-1)?.label ?? 'Overview';
   useEffect(() => { document.title = label + ' · CrowdSec Cloud'; }, [label]);
   useEffect(() => {
     document.documentElement.dataset.theme = appearance;
@@ -88,7 +92,7 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
             <Brand /><Dialog.Close className="button icon-button close" aria-label="Close navigation"><X size={18} /></Dialog.Close>{navigation}
           </Dialog.Content></Dialog.Portal>
         </Dialog.Root>
-        <span className="breadcrumb"><Monitor size={15} aria-hidden="true" /><span>Workspace</span><span className="slash">/</span><strong>{label}</strong></span>
+        <Breadcrumb path={location.pathname} params={params} pages={allowed} group={primary?.group ?? 'Workspace'} admin={session.role === 'admin'} />
         <div className="top-actions">
           <Button className="search-trigger" aria-label="Open command palette" onClick={() => setPalette(true)}><Search size={16} aria-hidden="true" /><span>Find anything</span><kbd>⌘ K</kbd></Button>
           <Dropdown.Root modal={false}>
@@ -120,6 +124,41 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
     </div>
     <CommandPalette open={palette} onOpenChange={setPalette} pages={allowed} range={range} />
   </div>;
+}
+
+function Breadcrumb({ path, params, pages: available, group, admin }: {
+  path: string; params: URLSearchParams; pages: readonly typeof pages[number][]; group: typeof pages[number]['group']; admin: boolean;
+}) {
+  const engine = /^\/fleet\/([^/]+)$/.exec(path)?.[1];
+  return engine ? <EngineBreadcrumb engine={engine} path={path} params={params} pages={available} group={group} admin={admin} /> :
+    <CrumbMenu path={path} params={params} pages={available} group={group} admin={admin} />;
+}
+
+type CrumbProps = Parameters<typeof Breadcrumb>[0];
+
+function EngineBreadcrumb({ engine, ...props }: CrumbProps & { engine: string }) {
+  const { query } = useQuery('fleet/' + engine, engineSchema);
+  return <CrumbMenu {...props} engineName={query.state === 'ready' ? query.data.name : undefined} />;
+}
+
+function CrumbMenu({ path, params, pages: available, group, admin, engineName }: CrumbProps & { engineName?: string }) {
+  const crumbs = breadcrumbs(path, params, available, engineName);
+  const last = crumbs.at(-1);
+  const range = preserveRange(params).toString();
+  const siblings: {path: string; label: string}[] = available.filter(page => page.group === group && page.path !== path);
+  if (admin && group === 'Policy' && path !== '/blocklists/destinations') siblings.push({ path: '/blocklists/destinations', label: 'Delivery Destinations' });
+  return <nav className="breadcrumb" aria-label="Breadcrumb">
+    {crumbs.slice(0, -1).map((item, i) => <span className="crumb-parent" key={i}>
+      <Link to={{ pathname: item.path, search: range }} title={item.label}>{item.label}</Link><span className="slash" aria-hidden="true">/</span>
+    </span>)}
+    <Dropdown.Root modal={false}>
+      <Dropdown.Trigger asChild><Button className="crumb-current" aria-current="page" title={last?.label}><span>{last?.label}</span><ChevronDown size={13} aria-hidden="true" /></Button></Dropdown.Trigger>
+      <Dropdown.Portal><Dropdown.Content className="menu" align="start" sideOffset={7}>
+        <Dropdown.Label>{group} pages</Dropdown.Label>
+        {siblings.map(item => <Dropdown.Item key={item.path} asChild><Link to={{ pathname: item.path, search: range }}>{item.label}</Link></Dropdown.Item>)}
+      </Dropdown.Content></Dropdown.Portal>
+    </Dropdown.Root>
+  </nav>;
 }
 
 function CommandPalette({ open, onOpenChange, pages: items, range }: {
