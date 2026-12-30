@@ -24,6 +24,7 @@ const EngineDetail = lazy(() => import('./engine').then(m => ({ default: m.Engin
 const Remediation = lazy(() => import('./remediation').then(m => ({ default: m.Remediation })));
 const AttackSurges = lazy(() => import('./remediation').then(m => ({ default: m.AttackSurges })));
 const StackHealth = lazy(() => import('./remediation').then(m => ({ default: m.StackHealth })));
+const Notifications = lazy(() => import('./notifications').then(m => ({ default: m.Notifications })));
 const Destinations = lazy(() => import('./destinations').then(m => ({ default: m.Destinations })));
 
 const challengeSchema = z.object({ csrf: z.string(), passkeys: z.boolean() });
@@ -52,7 +53,8 @@ export function App() {
       <Route path="blocklists" element={<Feeds session={session} />} />
       <Route path="blocklists/destinations" element={isAdmin ? <Destinations session={session} /> : <Navigate to="/blocklists" replace />} />
       <Route path="topology" element={<TopologyPage />} />
-      <Route path="remediation" element={<Remediation session={session} />} />
+      <Route path="remediation" element={<Remediation />} />
+      <Route path="notification-rules" element={isAdmin ? <Notifications session={session} /> : <Navigate to="/" replace />} />
       <Route path="attack-surges" element={<AttackSurges />} />
       <Route path="stack-health" element={<StackHealth />} />
       <Route path="settings" element={isAdmin ? <Settings session={session} onSignedOut={refresh} /> : <Navigate to="/" replace />} />

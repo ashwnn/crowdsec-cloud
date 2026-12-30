@@ -130,19 +130,24 @@ func sendNotification(ctx context.Context, d notificationDestination, event surg
 func deliverNotification(ctx context.Context, d notificationDestination, event surgeReading, httpClient *http.Client, sendMail func(context.Context, notificationDestination, string) error) error {
 	message := fmt.Sprintf("CrowdSec Cloud: %.0f packets blocked in the hour starting %s (baseline %.1f/hour).",
 		event.Blocked, time.Unix(event.Bucket, 0).UTC().Format(time.RFC3339), event.Baseline)
-	if d.Kind == "smtp" {
-		return sendMail(ctx, d, message)
+	e := notificationEvent{Kind: "remediation.surge", Description: message, At: time.Unix(event.Bucket, 0)}
+	if event.Test {
+		e.Kind, e.Description = "test", "This is a test notification from your CrowdSec Cloud workspace."
 	}
-	var payload any = map[string]any{"event": "remediation.surge", "message": message, "reading": event}
+	return deliverEvent(ctx, d, e, &event, httpClient, sendMail)
+}
+
+func deliverEvent(ctx context.Context, d notificationDestination, e notificationEvent, reading *surgeReading, httpClient *http.Client,
+	sendMail func(context.Context, notificationDestination, string) error) error {
+	if d.Kind == "smtp" {
+		return sendMail(ctx, d, e.Description)
+	}
+	var payload any = map[string]any{"event": e.Kind, "message": e.Description, "reading": reading}
 	switch d.Kind {
 	case "slack":
-		payload = map[string]string{"text": message}
+		payload = map[string]string{"text": e.Description}
 	case "discord":
-		kind := "remediation.surge"
-		if event.Test {
-			kind, message = "test", "This is a test notification from your CrowdSec Cloud workspace."
-		}
-		payload = discordPayload(d, notificationEvent{Kind: kind, Description: message, At: time.Unix(event.Bucket, 0)})
+		payload = discordPayload(d, e)
 	}
 	body, err := json.Marshal(payload)
 	if err != nil {
@@ -209,14 +214,19 @@ func sendNotificationMail(ctx context.Context, d notificationDestination, messag
 }
 
 type notificationRule struct {
-	ID, Name, Destination string
-	Minimum               int
+	ID, Name, Destination        string
+	Minimum                      int
+	Events, Destinations, Filter string
+	Throttle                     int
+	Created                      int64
 }
 
 func (s *Store) notificationRules(ctx context.Context) ([]notificationRule, error) {
-	return consoleRows(ctx, s.db, "SELECT id, name, destination, minimum FROM notification_rules ORDER BY name, id", func(row *sql.Rows) (notificationRule, error) {
+	return consoleRows(ctx, s.db, `SELECT id,name,destination,minimum,COALESCE(events,'remediation.surge'),
+		COALESCE(destinations,destination),COALESCE(filter,''),COALESCE(throttle,0),COALESCE(created,0)
+		FROM notification_rules LEFT JOIN notification_rule_options ON rule=id ORDER BY name,id`, func(row *sql.Rows) (notificationRule, error) {
 		var rule notificationRule
-		err := row.Scan(&rule.ID, &rule.Name, &rule.Destination, &rule.Minimum)
+		err := row.Scan(&rule.ID, &rule.Name, &rule.Destination, &rule.Minimum, &rule.Events, &rule.Destinations, &rule.Filter, &rule.Throttle, &rule.Created)
 		return rule, err
 	})
 }
@@ -231,7 +241,12 @@ func (a *api) notificationView(w http.ResponseWriter, r *http.Request, _ console
 	for id, d := range a.config.Notifications {
 		destinations[id] = d.Kind
 	}
-	reply(w, http.StatusOK, map[string]any{"rules": rules, "destinations": destinations})
+	history, err := a.store.notificationHistory(r.Context())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	reply(w, http.StatusOK, map[string]any{"rules": rules, "destinations": destinations, "history": history})
 }
 
 func (a *api) notificationChange(w http.ResponseWriter, r *http.Request, who consoleIdentity) {
@@ -241,11 +256,33 @@ func (a *api) notificationChange(w http.ResponseWriter, r *http.Request, who con
 	}
 	id, op := form.Get("id"), form.Get("operation")
 	name, destination := strings.TrimSpace(form.Get("name")), form.Get("destination")
+	if op == "test" {
+		a.testNotification(w, r, who, destination)
+		return
+	}
+	events, dests, filter := form.Get("events"), form.Get("destinations"), strings.TrimSpace(form.Get("filter"))
+	throttle, throttleErr := strconv.Atoi(form.Get("throttle"))
+	if form.Get("throttle") == "" {
+		throttleErr = nil
+	}
+	if dests == "" {
+		dests = destination
+	}
+	if events == "" {
+		events = "remediation.surge"
+	}
+	destination, _, _ = strings.Cut(dests, ",")
 	minimum, parseErr := strconv.Atoi(form.Get("minimum"))
-	_, configured := a.config.Notifications[destination]
-	if op == "add" && configured && name != "" && len(name) <= 100 && parseErr == nil && minimum >= 1 && minimum <= 1_000_000_000 {
-		id = randomConsoleToken()
-	} else if op != "delete" || id == "" || len(id) > 64 {
+	if (op == "add" || op == "edit") && validNotificationOptions(a.config.Notifications, events, dests) && name != "" && len(name) <= 100 &&
+		parseErr == nil && minimum >= 1 && minimum <= 1_000_000_000 && throttleErr == nil && throttle >= 0 && throttle <= 1440 && len(filter) <= 128 {
+		if op == "add" {
+			id = randomConsoleToken()
+		}
+	} else if op != "delete" {
+		replyError(w, http.StatusBadRequest, "invalid notification rule")
+		return
+	}
+	if id == "" || len(id) > 64 {
 		replyError(w, http.StatusBadRequest, "invalid notification rule")
 		return
 	}
@@ -254,7 +291,13 @@ func (a *api) notificationChange(w http.ResponseWriter, r *http.Request, who con
 			_, err := tx.ExecContext(r.Context(), "DELETE FROM notification_rules WHERE id = ?", id)
 			return err
 		}
-		result, err := tx.ExecContext(r.Context(), "INSERT INTO notification_rules SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM notification_rules) < 32", id, name, destination, minimum)
+		var result sql.Result
+		var err error
+		if op == "edit" {
+			result, err = tx.ExecContext(r.Context(), "UPDATE notification_rules SET name=?,destination=?,minimum=? WHERE id=?", name, destination, minimum, id)
+		} else {
+			result, err = tx.ExecContext(r.Context(), "INSERT INTO notification_rules SELECT ?, ?, ?, ? WHERE (SELECT COUNT(*) FROM notification_rules) < 32", id, name, destination, minimum)
+		}
 		if err != nil {
 			return err
 		}
@@ -264,10 +307,13 @@ func (a *api) notificationChange(w http.ResponseWriter, r *http.Request, who con
 			}
 			return sql.ErrNoRows
 		}
-		return nil
+		_, err = tx.ExecContext(r.Context(), `INSERT INTO notification_rule_options VALUES (?,?,?,?,?,?)
+			ON CONFLICT(rule) DO UPDATE SET events=excluded.events,destinations=excluded.destinations,filter=excluded.filter,throttle=excluded.throttle`,
+			id, events, dests, filter, throttle, time.Now().Unix())
+		return err
 	})
 	if errors.Is(err, sql.ErrNoRows) {
-		replyError(w, http.StatusConflict, "notification rule limit reached")
+		replyError(w, http.StatusConflict, "notification rule not found or limit reached")
 	} else if err != nil {
 		failure(w, err)
 	} else {
@@ -306,6 +352,14 @@ func (s *Store) runNotifications(ctx context.Context, now time.Time, destination
 		return err
 	}
 	for _, rule := range rules {
+		if rule.Created != 0 && (rule.Events != "remediation.surge" || rule.Destinations != rule.Destination || rule.Filter != "" || rule.Throttle != 0) {
+			if err := s.runEventRule(ctx, now, rule, event, destinations, func(ctx context.Context, d notificationDestination, e notificationEvent) error {
+				return deliverEvent(ctx, d, e, nil, notificationHTTP, sendNotificationMail)
+			}); err != nil {
+				return err
+			}
+			continue
+		}
 		destination, ok := destinations[rule.Destination]
 		if !ok || !event.triggered(float64(rule.Minimum)) {
 			continue

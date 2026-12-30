@@ -274,6 +274,21 @@ CREATE TABLE console_passkey_ceremonies (
 	expiry INTEGER NOT NULL,
 	PRIMARY KEY(binding, kind)
 );
+`, `
+CREATE TABLE notification_rule_options (
+	rule TEXT PRIMARY KEY REFERENCES notification_rules(id) ON DELETE CASCADE,
+	events TEXT NOT NULL, destinations TEXT NOT NULL, filter TEXT NOT NULL,
+	throttle INTEGER NOT NULL, created INTEGER NOT NULL
+);
+CREATE TABLE notification_history (
+	id INTEGER PRIMARY KEY,
+	rule TEXT NOT NULL, destination TEXT NOT NULL, kind TEXT NOT NULL, event_key TEXT NOT NULL,
+	stamp INTEGER NOT NULL, status TEXT NOT NULL,
+	UNIQUE(rule,destination,kind,event_key)
+);
+CREATE TABLE feed_refresh_failures (
+	source TEXT PRIMARY KEY, stamp INTEGER NOT NULL
+);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

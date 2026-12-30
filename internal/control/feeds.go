@@ -24,7 +24,16 @@ func (s *Store) RefreshFeed(ctx context.Context, name string) (int, error) {
 	return s.refreshFeed(ctx, name, "")
 }
 
-func (s *Store) refreshFeed(ctx context.Context, name, actor string) (int, error) {
+func (s *Store) refreshFeed(ctx context.Context, name, actor string) (_ int, refreshErr error) {
+	if _, known := thirdPartyFeeds[name]; known || name == "spamhaus-drop" || name == "tor-exits" {
+		defer func() {
+			if refreshErr != nil {
+				_, _ = s.db.ExecContext(ctx, "INSERT OR REPLACE INTO feed_refresh_failures VALUES (?,?)", name, time.Now().Unix())
+			} else {
+				_, _ = s.db.ExecContext(ctx, "DELETE FROM feed_refresh_failures WHERE source=?", name)
+			}
+		}()
+	}
 	client := &http.Client{Timeout: 30 * time.Second}
 	var snap feedSnapshot
 	var ttl time.Duration

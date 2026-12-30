@@ -25,6 +25,7 @@ const pages = [
   { path: '/allowlists', label: 'Allowlists', icon: ListChecks, group: 'Policy' },
   { path: '/blocklists', label: 'Blocklists', icon: ArrowDownToLine, group: 'Policy' },
   { path: '/settings', label: 'Settings', icon: Settings2, group: 'Workspace Admin' },
+  { path: '/notification-rules', label: 'Notification Rules', icon: Activity, group: 'Workspace Admin' },
   { path: '/security', label: 'Account Security', icon: Shield, group: 'Workspace Admin' },
 ] as const;
 
@@ -52,7 +53,7 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
   const [params, setParams] = useSearchParams();
   const location = useLocation();
   const range = preserveRange(params).toString();
-  const allowed = pages.filter(page => page.path !== '/settings' || session.role === 'admin');
+  const allowed = pages.filter(page => !['/settings', '/notification-rules'].includes(page.path) || session.role === 'admin');
   const primary = allowed.find(item => item.path === '/' + (location.pathname.split('/')[1] ?? ''));
   const crumbs = breadcrumbs(location.pathname, params, allowed);
   const action = useAction();

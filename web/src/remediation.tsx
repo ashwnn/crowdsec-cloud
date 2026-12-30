@@ -1,24 +1,21 @@
 import { lazy, Suspense, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { z } from 'zod';
-import { send, useQuery } from './api';
-import type { Session } from './api';
-import { emptySchema, rows } from './schema';
+import { useQuery } from './api';
+import { rows } from './schema';
 import { withPeriod } from './time';
-import { Button, Data, Empty, Feedback, Field, Loading, PageHeading, Section, Table, count, fields, useAction } from './ui';
+import { Button, Data, Empty, Field, Loading, PageHeading, Section, Table, count, fields } from './ui';
 
 const reading = z.object({ Blocked: z.number(), Baseline: z.number(), Hours: z.number() });
 const totals = z.object({ Machine: z.string(), Bouncer: z.string(), Origin: z.string(), Unit: z.string(), Dropped: z.number(), Processed: z.number() });
 const point = z.object({ Day: z.number(), Label: z.string(), Value: z.number() });
 const analytics = z.object({ totals: rows(totals), daily: rows(point), previous: rows(point), intents: rows(point), surge: reading, surging: z.boolean() });
-const rule = z.object({ ID: z.string(), Name: z.string(), Destination: z.string(), Minimum: z.number() });
-const notificationSchema = z.object({ rules: z.array(rule).nullable(), destinations: z.record(z.string(), z.string()) });
 const DailyBars = lazy(() => import('./charts').then(m => ({ default: m.DailyBars })));
 const unitLabels = { byte: 'Bytes', packet: 'Packets', request: 'Requests' } as const;
 const units = ['byte', 'packet', 'request'] as const;
 const percent = new Intl.NumberFormat(undefined, { style: 'percent', maximumFractionDigits: 1 });
 
-export function Remediation({ session }: { session: Session }) {
+export function Remediation() {
   const [params, setParams] = useSearchParams();
   const [unit, setUnit] = useState<typeof units[number]>('packet');
   const [estimate, setEstimate] = useState(false);
@@ -95,7 +92,6 @@ export function Remediation({ session }: { session: Session }) {
       </Section>
     </>;
     }}</Data>
-    {session.role === 'admin' && <Notifications session={session} />}
   </>;
 }
 
@@ -133,34 +129,4 @@ export function StackHealth() {
           <td>{feed.Refreshed}</td><td>{count.format(feed.Count)}</td></tr>)}</Table></Section>
     </>}</Data>
   </>;
-}
-
-function Notifications({ session }: { session: Session }) {
-  const { query, refresh } = useQuery('notifications', notificationSchema);
-  const action = useAction();
-  function update(values: Record<string, string>) {
-    void action.run(async () => {
-      await send('notifications', session.csrf, values, emptySchema);
-      refresh();
-    }, 'Notification rules updated.');
-  }
-  return <Section title="Surge Notifications" hint="Send when blocked packets reach both the rule minimum and three times the baseline.">
-    {action.feedback && <Feedback {...action.feedback} />}
-    <Data query={query} onRetry={refresh}>{data => <>
-      {data.rules?.length ? <Table columns={['Rule', 'Destination', 'Minimum packets', 'Actions']}>
-        {data.rules.map(item => <tr key={item.ID}><td>{item.Name}</td><td>{item.Destination}</td><td>{count.format(item.Minimum)}</td>
-          <td><Button disabled={action.pending} onClick={() => update({ operation: 'delete', id: item.ID })}>Remove</Button></td></tr>)}
-      </Table> : <Empty>No notification rules configured.</Empty>}
-      {Object.keys(data.destinations).length ? <form className="tool-row" onSubmit={event => {
-        event.preventDefault(); update({ ...fields(event), operation: 'add' });
-      }}>
-        <Field label="Rule name" name="name" maxLength={100} required />
-        <label className="field">Destination<select name="destination" required>
-          {Object.entries(data.destinations).map(([id, kind]) => <option key={id} value={id}>{id} · {kind}</option>)}
-        </select></label>
-        <Field label="Minimum packets" name="minimum" type="number" min={1} max={1_000_000_000} defaultValue={50} required />
-        <Button disabled={action.pending}>Add rule</Button>
-      </form> : <p className="section-foot">Configure notification destinations on the server to add a rule.</p>}
-    </>}</Data>
-  </Section>;
 }
