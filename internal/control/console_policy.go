@@ -6,6 +6,7 @@ import (
 	"encoding/json"
 	"errors"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -17,6 +18,7 @@ type policyRow struct {
 }
 type feedRow struct {
 	ID, Name, Description, Terms, Refreshed, Provenance, Trend string
+	Category, SourceURL, RefreshInterval, Mode                 string
 	Count                                                      int
 	Enabled, Builtin                                           bool
 }
@@ -49,17 +51,19 @@ func (s *Store) consolePolicies(ctx context.Context, page string, now time.Time)
 }
 
 func (s *Store) consoleFeeds(ctx context.Context, now time.Time) ([]feedRow, error) {
-	return consoleRows(ctx, s.db, `WITH sources AS (
+	feeds, err := consoleRows(ctx, s.db, `WITH sources AS (
 		SELECT 'spamhaus-drop' AS source UNION SELECT 'tor-exits' UNION SELECT source FROM feed_snapshots)
 		SELECT s.source, COALESCE(p.enabled, EXISTS(SELECT 1 FROM feed_entries WHERE feed = s.source AND expires_at > ?)),
 			COALESCE(f.fetched_at, 0), (SELECT COUNT(*) FROM feed_entries WHERE feed = s.source AND expires_at > ?),
-			COALESCE((SELECT group_concat(size ORDER BY day) FROM feed_size_history WHERE source = s.source AND day >= ?), '')
+			COALESCE((SELECT group_concat(size ORDER BY day) FROM feed_size_history WHERE source = s.source AND day >= ?), ''),
+			EXISTS(SELECT 1 FROM feed_preferences WHERE source = 'tor-exits.ban' AND enabled = 1)
 		FROM sources s LEFT JOIN feed_preferences p ON p.source = s.source
 		LEFT JOIN feed_snapshots f ON f.source = s.source ORDER BY s.source LIMIT 100`, func(row *sql.Rows) (feedRow, error) {
 		var f feedRow
 		var stamp int64
 		var sizes string
-		err := row.Scan(&f.ID, &f.Enabled, &stamp, &f.Count, &sizes)
+		var torBan bool
+		err := row.Scan(&f.ID, &f.Enabled, &stamp, &f.Count, &sizes, &torBan)
 		if sizes != "" {
 			var values []int
 			for _, size := range strings.Split(sizes, ",") {
@@ -83,17 +87,51 @@ func (s *Store) consoleFeeds(ctx context.Context, now time.Time) ([]feedRow, err
 			f.Terms = "https://www.spamhaus.org/drop/terms/"
 			f.Provenance = "Spamhaus DROP terms"
 			f.Builtin = true
+			f.Category = "General"
 		case "tor-exits":
-			f.Name, f.Description = "Tor exits", "Tor Project · exit-node labels only; never distributed as bans"
+			f.Name, f.Description = "Tor exits", "Tor Project · label exit nodes or explicitly opt into blocking them"
 			f.Terms = "https://check.torproject.org/torbulkexitlist"
+			f.SourceURL = f.Terms
 			f.Provenance = "Tor Project source"
 			f.Builtin = true
+			f.Category, f.Mode = "Actors", "label"
+			if torBan {
+				f.Mode = "ban"
+			}
 		default:
 			f.Name, f.Description = strings.TrimPrefix(f.ID, "local."), "Locally maintained · 7-day snapshot"
 			f.Provenance = "Local snapshot"
+			f.Category = "General"
+			f.applyCatalogue()
 		}
 		return f, err
 	}, now.Unix(), now.Unix(), now.Unix()/86400-29)
+	if err != nil {
+		return nil, err
+	}
+	for id := range thirdPartyFeeds {
+		if !slices.ContainsFunc(feeds, func(f feedRow) bool { return f.ID == id }) {
+			f := feedRow{ID: id, Refreshed: "Never imported"}
+			f.applyCatalogue()
+			feeds = append(feeds, f)
+		}
+	}
+	slices.SortFunc(feeds, func(a, b feedRow) int { return strings.Compare(a.ID, b.ID) })
+	return feeds, nil
+}
+
+func (f *feedRow) applyCatalogue() {
+	feed, found := thirdPartyFeeds[f.ID]
+	if !found {
+		return
+	}
+	f.Name, f.Category, f.SourceURL, f.Terms = feed.name, feed.category, feed.url, feed.terms
+	f.Builtin, f.RefreshInterval = true, "Refresh daily · entries expire after 48 hours"
+	f.Provenance = "Upstream source and terms"
+	f.Description = "Third-party data · review upstream usage terms before enabling"
+	if f.ID == "cruzit" {
+		f.Description = "Third-party data · FireHOL snapshot may be stale; review before enabling"
+	}
 }
 
 func (s *Store) consoleFeedEntries(ctx context.Context, query url.Values, now time.Time) (feedEntryPage, error) {
@@ -146,8 +184,18 @@ func (s *Store) updateConsolePolicy(ctx context.Context, actor, page string, for
 
 func (s *Store) updateConsoleFeed(ctx context.Context, actor string, form url.Values) error {
 	source := form.Get("source")
-	builtin := source == "spamhaus-drop" || source == "tor-exits"
+	builtin := builtinFeed(source)
 	switch form.Get("operation") {
+	case "mode":
+		mode := form.Get("mode")
+		if source != "tor-exits" || (mode != "ban" && mode != "label") {
+			return errors.New("invalid Tor feed mode")
+		}
+		return s.consoleChange(ctx, actor, "feed.tor."+mode, source, func(tx *sql.Tx) error {
+			_, err := tx.ExecContext(ctx, `INSERT INTO feed_preferences VALUES ('tor-exits.ban', ?)
+				ON CONFLICT(source) DO UPDATE SET enabled = excluded.enabled`, mode == "ban")
+			return err
+		})
 	case "refresh":
 		if !builtin {
 			return errors.New("unknown feed")

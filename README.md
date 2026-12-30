@@ -179,8 +179,18 @@ Spamhaus Project SLU. The database preserves the upstream publication metadata
 and replaces the IPv4 and IPv6 snapshots together. Imported records expire after
 48 hours; review the [DROP terms](https://www.spamhaus.org/drop/terms/) before
 redistributing the data. The [Tor exit list](https://check.torproject.org/torbulkexitlist)
-expires after 24 hours and labels IPs without increasing their score or blocking
-them.
+expires after 24 hours and labels IPs without increasing their score. The
+Blocklists page offers an opt-in Ban mode for engine delivery; switch back
+to Label only to stop distributing Tor exits as bans. Previously delivered
+entries may persist until the engine's linked-list decision TTL.
+
+The catalogue also offers GreenSnow, SSL Proxies, BotScout, Cybercrime
+Tracker, CruzIT, VoIP Blacklist, and Free SOCKS Proxies. Review each upstream
+provider's terms and freshness before enabling. These snapshots start disabled,
+expire after 48 hours, and should be renewed daily via Refresh or a scheduled
+`refresh-feed --source ID` command. Dyndns/Ponmocup and Xroxy have no current
+FireHOL snapshot. The two named OTX lists are not included because their
+public pulse IDs were not verified.
 
 ## Console accounts and automation
 

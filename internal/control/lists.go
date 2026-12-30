@@ -154,7 +154,7 @@ func (s *Store) engineListEntries(ctx context.Context, name, machine string, now
 	var values map[string]int64
 	if machine != "" {
 		values, err = expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM feed_entries
-			WHERE feed <> 'tor-exits' AND expires_at > ?
+			WHERE `+enforceableFeed+` AND expires_at > ?
 			AND NOT EXISTS (SELECT 1 FROM feed_preferences WHERE source = feed AND enabled = 0)
 			AND (NOT EXISTS (SELECT 1 FROM scoped_feeds WHERE scoped_feeds.feed = feed_entries.feed)
 			OR EXISTS (SELECT 1 FROM feed_targets WHERE feed_targets.feed = feed_entries.feed AND `+engineTargetCondition+`))
@@ -174,9 +174,12 @@ func (s *Store) engineListEntries(ctx context.Context, name, machine string, now
 	return values, nil
 }
 
+const enforceableFeed = `(feed <> 'tor-exits' OR EXISTS (
+	SELECT 1 FROM feed_preferences WHERE source = 'tor-exits.ban' AND enabled = 1))`
+
 func activeFeedEntries(ctx context.Context, tx *sql.Tx, now int64) (map[string]int64, error) {
 	return expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM feed_entries
-		WHERE feed <> 'tor-exits' AND expires_at > ?
+		WHERE `+enforceableFeed+` AND expires_at > ?
 		AND NOT EXISTS (SELECT 1 FROM feed_preferences WHERE source = feed AND enabled = 0)
 		GROUP BY value`, now)
 }

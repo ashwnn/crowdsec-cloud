@@ -10,7 +10,8 @@ const watcher = z.object({ Name: s, DisplayName: s, State: s, Status: s, Reporte
 const rank = z.object({ Name: s, Count: n, Width: n });
 const setting = z.object({ Name: s, Detail: s, Date: s });
 const policy = z.object({ Value: s, Reason: s, Expiry: s, Manual: b });
-const feed = z.object({ ID: s, Name: s, Description: s, Terms: s, Refreshed: s, Provenance: s, Trend: s, Count: n, Enabled: b, Builtin: b });
+const feed = z.object({ ID: s, Name: s, Description: s, Terms: s, Refreshed: s, Provenance: s, Trend: s, Count: n, Enabled: b, Builtin: b,
+  Category: s, SourceURL: s, RefreshInterval: s, Mode: s });
 const node = z.object({ X: n, Y: n, Name: s, Label: s, Detail: s, Status: s, Wide: b });
 const country = z.object({ Code: s, Name: s, Path: s, Count: n, Level: n });
 const topology = z.object({ Height: n, Nodes: rows(node), Edges: rows(s), Watchers: n, Bouncers: n, Feeds: n });

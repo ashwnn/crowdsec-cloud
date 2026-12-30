@@ -59,7 +59,19 @@ func (s *Store) refreshFeed(ctx context.Context, name, actor string) (int, error
 		}
 		ttl = 24 * time.Hour
 	default:
-		return 0, fmt.Errorf("unknown feed %q", name)
+		feed, found := thirdPartyFeeds[name]
+		if !found {
+			return 0, fmt.Errorf("unknown feed %q", name)
+		}
+		raw, err := fetchFeed(ctx, client, feed.url)
+		if err != nil {
+			return 0, err
+		}
+		snap, err = parseAddressFeed(raw)
+		if err != nil {
+			return 0, err
+		}
+		ttl = 48 * time.Hour
 	}
 	return s.replaceFeedAudit(ctx, name, snap, time.Now(), ttl, actor, "feed.refresh")
 }
@@ -165,6 +177,11 @@ func (s *Store) replaceFeedAudit(ctx context.Context, name string, snap feedSnap
 		return 0, err
 	}
 	defer tx.Rollback()
+	if _, found := thirdPartyFeeds[name]; found {
+		if _, err := tx.ExecContext(ctx, "INSERT OR IGNORE INTO feed_preferences VALUES (?, 0)", name); err != nil {
+			return 0, err
+		}
+	}
 	if _, err := tx.ExecContext(ctx, "DELETE FROM feed_entries WHERE feed = ?", name); err != nil {
 		return 0, err
 	}

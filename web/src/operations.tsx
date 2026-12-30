@@ -104,13 +104,17 @@ export function Feeds({ session }: { session: Session }) {
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Feed Catalogue" hint="Sources are independently maintained and opt-in.">
         <div className="feed-list">{data.feeds.map(feed => <article key={feed.ID} className="feed-item">
-          <div><h3>{feed.Name}</h3><p>{feed.Description}</p>
-            {feed.Terms ? <ExternalLink href={feed.Terms}>{feed.Provenance}</ExternalLink> : <span className="muted">{feed.Provenance}</span>}</div>
+          <div><span className="pill">{feed.Category}</span><h3>{feed.Name}</h3><p>{feed.Description}</p>
+            {feed.Terms ? <ExternalLink href={feed.Terms}>{feed.Provenance}</ExternalLink> : <span className="muted">{feed.Provenance}</span>}
+            {feed.SourceURL && feed.SourceURL !== feed.Terms && <p><ExternalLink href={feed.SourceURL}>Download source</ExternalLink></p>}
+            {feed.RefreshInterval && <p className="muted">{feed.RefreshInterval}</p>}
+            {feed.Mode && <p className="muted">Mode: {feed.Mode === 'ban' ? 'Ban' : 'Label only'}</p>}</div>
           <div className="feed-stat"><strong>{count.format(feed.Count)}</strong><span>entries</span></div>
           <div><Spark points={feed.Trend} width={120} height={30} /><small className="muted block">{feed.Refreshed}</small></div>
           <div className="feed-actions">
             <Button className="compact" onClick={() => select({ feed: feed.ID, q: '', page: '' })}>Inspect</Button>
             {admin && <><Button className="compact" disabled={action.pending} onClick={() => change({ operation: feed.Enabled ? 'disable' : 'enable', source: feed.ID })}>{feed.Enabled ? 'Disable' : 'Enable'}</Button>
+              {feed.Mode && <Button className="compact" disabled={action.pending} onClick={() => change({ operation: 'mode', source: feed.ID, mode: feed.Mode === 'ban' ? 'label' : 'ban' })}>{feed.Mode === 'ban' ? 'Label only' : 'Ban Tor exits'}</Button>}
               {feed.Builtin && <Button className="compact icon-button" aria-label={`Refresh ${feed.Name}`} disabled={action.pending} onClick={() => change({ operation: 'refresh', source: feed.ID })}><RefreshCw size={15} /></Button>}</>}
           </div>
         </article>)}</div>

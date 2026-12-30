@@ -43,7 +43,7 @@ func refreshFeed(ctx context.Context, args []string) error {
 		return err
 	}
 	if flags.NArg() != 0 || *name == "" {
-		return errors.New("usage: crowdsec-cloud refresh-feed --source spamhaus-drop|tor-exits [--db PATH]")
+		return errors.New("usage: crowdsec-cloud refresh-feed --source ID [--db PATH]")
 	}
 	s, err := control.Open(ctx, *path)
 	if err != nil {
