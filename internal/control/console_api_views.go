@@ -87,7 +87,7 @@ func (a *api) consoleAPIAgent(w http.ResponseWriter, r *http.Request, identity c
 	case err != nil:
 		failure(w, err)
 	default:
-		reply(w, http.StatusCreated, map[string]string{"credentials": OnlineCredentials(a.config.PublicURL, id, password)})
+		reply(w, http.StatusCreated, map[string]string{"credentials": OnlineCredentials(a.config.PublicURL, id, password, a.config.PAPIEnabled)})
 	}
 }
 

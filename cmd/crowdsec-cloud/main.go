@@ -93,7 +93,7 @@ func provision(ctx context.Context, args []string) error {
 	if err != nil {
 		return err
 	}
-	_, err = fmt.Print(control.OnlineCredentials(base, *machine, password))
+	_, err = fmt.Print(control.OnlineCredentials(base, *machine, password, os.Getenv("CROWDSEC_CLOUD_PAPI") == "true"))
 	return err
 }
 
@@ -182,6 +182,7 @@ func serve(ctx context.Context, args []string) error {
 	feodo := os.Getenv("CROWDSEC_CLOUD_CTI_FEODO") == "true"
 	handler, err := store.Handler(ctx, control.Config{
 		PublicURL: base, RegistrationToken: os.Getenv("CROWDSEC_CLOUD_REGISTRATION_TOKEN"),
+		PAPIEnabled:       os.Getenv("CROWDSEC_CLOUD_PAPI") == "true",
 		ConsolePassword:   os.Getenv("CROWDSEC_CLOUD_CONSOLE_PASSWORD"),
 		ConsoleEnabled:    *console,
 		ConsoleTLSCA:      caPEM,

@@ -53,7 +53,9 @@ cloud_cli() {
 printf 'FROM %s\nUSER 0\nRUN apt-get update && apt-get install -y --no-install-recommends ipset iptables && rm -rf /var/lib/apt/lists/*\n' "$cloud_image" \
     | docker build -q -t "$bouncer_image" - >/dev/null
 
-cloud_cli provision --db /fixture/cloud.db --machine stock-engine --public-url https://capi.test:8443/ > "$work/online.yaml"
+docker run --rm --network none --user "$(id -u):$(id -g)" --volume "$work:/fixture" \
+    -e CROWDSEC_CLOUD_PAPI=true "$cloud_image" provision --db /fixture/cloud.db \
+    --machine stock-engine --public-url https://capi.test:8443/ > "$work/online.yaml"
 cloud_cli policy --db /fixture/cloud.db --action ban --value 192.0.2.12 --reason interop
 python3 - "$work/cloud.db" <<'PY'
 import sqlite3
@@ -78,9 +80,12 @@ curl -fsSL "https://github.com/crowdsecurity/cs-firewall-bouncer/releases/downlo
     | tar -xz -C "$work" --wildcards '*/crowdsec-firewall-bouncer'
 bouncer_bin="$work/crowdsec-firewall-bouncer-$bouncer_release/crowdsec-firewall-bouncer"
 docker network create --internal "$prefix" >/dev/null
+CROWDSEC_CLOUD_CONSOLE_PASSWORD=$(openssl rand -hex 24)
+export CROWDSEC_CLOUD_CONSOLE_PASSWORD
 docker run -d --name "$cloud" --network "$prefix" --network-alias capi.test --user "$(id -u):$(id -g)" \
+    -e CROWDSEC_CLOUD_PAPI=true -e CROWDSEC_CLOUD_CONSOLE_PASSWORD \
     --volume "$work:/fixture" "$cloud_image" serve --db /fixture/cloud.db --listen :8443 \
-    --public-url https://capi.test:8443/ --tls-cert /fixture/server.crt --tls-key /fixture/server.key >/dev/null
+    --public-url https://capi.test:8443/ --tls-cert /fixture/server.crt --tls-key /fixture/server.key --console >/dev/null
 
 docker run -d --name "$engine" --network "$prefix" --entrypoint sh \
     --volume "$work/online.yaml:/interop/online.yaml:ro" --volume "$work/ca.crt:/interop/ca.crt:ro" \
@@ -142,6 +147,88 @@ bouncer_has_both() {
         has_drop 198.51.100.123
     ' >/dev/null 2>&1
 }
+
+bouncer_has_console_ban() {
+    docker exec "$bouncer" sh -ec '
+        for set in $(ipset list -n); do
+            if ipset test "$set" 192.0.2.99 &&
+                iptables -C CROWDSEC_CHAIN -m set --match-set "$set" src -j DROP; then
+                exit 0
+            fi
+        done
+        exit 1
+    ' >/dev/null 2>&1
+}
+
+console_policy() {
+    local cloud_ip
+    cloud_ip=$(docker inspect --format '{{range .NetworkSettings.Networks}}{{.IPAddress}}{{end}}' "$cloud")
+    python3 - "$cloud_ip" "$work/ca.crt" "$@" <<'PY'
+import http.client
+import http.cookies
+import json
+import os
+import socket
+import ssl
+import sys
+
+ip, ca, page, operation = sys.argv[1:]
+origin = "https://capi.test:8443"
+conn = http.client.HTTPSConnection("capi.test", 8443, timeout=5,
+                                  context=ssl.create_default_context(cafile=ca))
+conn._create_connection = lambda address, *args: socket.create_connection((ip, address[1]), *args)
+
+def request(method, path, expected, body=None, headers=None):
+    conn.request(method, path, body, headers or {})
+    response = conn.getresponse()
+    content = response.read()
+    if response.status != expected:
+        sys.exit(f"{method} {path}: HTTP {response.status}, expected {expected}")
+    return response, content
+
+def cookie(response, name):
+    cookies = http.cookies.SimpleCookie()
+    for key, value in response.getheaders():
+        if key.lower() == "set-cookie":
+            cookies.load(value)
+    return cookies[name].OutputString(attrs=[])
+
+response, body = request("GET", "/api/console/login", 200)
+headers = {"Cookie": cookie(response, "__Host-cc_login"),
+           "Origin": origin, "Content-Type": "application/json",
+           "X-CSRF-Token": json.loads(body)["csrf"]}
+response, _ = request("POST", "/api/console/login", 204, json.dumps({
+    "username": "admin", "password": os.environ["CROWDSEC_CLOUD_CONSOLE_PASSWORD"],
+}), headers)
+headers["Cookie"] = cookie(response, "__Host-cc_session")
+_, body = request("GET", "/api/console/session", 200, headers=headers)
+headers["X-CSRF-Token"] = json.loads(body)["csrf"]
+request("POST", "/api/console/" + page, 204, json.dumps({
+    "operation": operation, "value": "192.0.2.99", "duration": "1h", "reason": "PAPI interop",
+}), headers)
+PY
+}
+
+wait_for_bouncer_policy() {
+    local expected=$1 started=$2 elapsed
+    while true; do
+        if bouncer_has_console_ban; then
+            [[ "$expected" != present ]] || break
+        elif [[ "$expected" == absent ]]; then
+            break
+        fi
+        elapsed=$(( $(date +%s%3N) - started ))
+        if ((elapsed >= 10000)); then
+            echo "PAPI: firewall decision did not become $expected within 10 seconds" >&2
+            return 1
+        fi
+        sleep .25
+    done
+    elapsed=$(( $(date +%s%3N) - started ))
+    ((elapsed < 10000))
+    echo "PAPI: firewall decision $expected in ${elapsed} ms."
+}
+
 signal_received() {
     python3 - "$work/cloud.db" <<'PY'
 import sqlite3
@@ -155,5 +242,20 @@ PY
 
 retry 20 bouncer_has_both
 echo 'The firewall bouncer installed drop rules for the streamed IP and the downloaded CIDR.'
+test "$(docker inspect --format '{{.State.Running}}' "$bouncer")" = true
+! bouncer_has_console_ban
+started=$(date +%s%3N)
+console_policy decisions save
+wait_for_bouncer_policy present "$started"
+started=$(date +%s%3N)
+console_policy allowlists save
+wait_for_bouncer_policy absent "$started"
+started=$(date +%s%3N)
+console_policy allowlists remove
+wait_for_bouncer_policy present "$started"
+started=$(date +%s%3N)
+console_policy decisions remove
+wait_for_bouncer_policy absent "$started"
+unset CROWDSEC_CLOUD_CONSOLE_PASSWORD
 retry 165 signal_received
 echo 'The stock CrowdSec alert reached the private CAPI.'

@@ -128,12 +128,28 @@ the migrated volume.
 | `GET /v3/decisions/stream` | Startup snapshot or per-machine delta, respecting community and additional pull toggles. |
 | `GET /v3/lists/{list}` | Read a linked blocklist or allowlist. The stream supplies a short-lived, list-specific key; redact query strings from proxy access logs. |
 
-Each agent needs its own machine ID. The stock polling API has no acknowledgement
+Each agent needs its own machine ID. The CAPI stream has no acknowledgement
 for delivered additions; restart the engine for a fresh snapshot after a lost
 response. Withdrawn bans are repeated until their original expiry. Linked feed
 entries may persist in the LAPI until their three-hour decision TTL because the
 engine does not immediately remove entries from an empty list.
-Console enrollment and PAPI are not implemented.
+
+### Private polling API (PAPI)
+
+Set `CROWDSEC_CLOUD_PAPI=true` on the server (off by default) to opt all of
+its engines into private PAPI. Newly generated engine credentials include
+`papi_url` pointing at the same private origin as `url`. For an existing
+engine, add that field manually and restart after it has obtained a new
+CAPI token (a cached token from before opt-in will not have the enrollment
+claims). Use CrowdSec v1.8.3 or a compatible engine.
+
+Console ban, unban and allowlist changes trigger an authenticated PAPI
+`management/force_pull` order. This tells the engine to reconcile with
+the same targeted CAPI stream immediately rather than installing duplicate
+PAPI decisions alongside those it already gets from CAPI. Bouncer update
+frequency still determines when the change takes effect at the firewall.
+The `SECOPS` claim is local protocol compatibility, not an entitlement to
+CrowdSec's hosted services.
 
 ## Reputation, policy and feeds
 
@@ -297,6 +313,8 @@ Python 3, and access to Docker Hub and GitHub release downloads. It runs a
 pinned stock Security Engine and firewall bouncer on an isolated network,
 asserts that the engine pulls both a CAPI decision and a linked blocklist over
 HTTPS with its private CA, and checks the resulting firewall entries. It also
+measures PAPI-driven console ban, allowlist, and unban propagation to that
+firewall, failing if a change takes 10 seconds or more. The test
 checks that the engine uploads a test alert. Allow up to six minutes for the
 engine's normal signal upload schedule.
 

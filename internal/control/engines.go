@@ -102,7 +102,7 @@ func (a *api) engineChange(w http.ResponseWriter, r *http.Request, identity cons
 			failure(w, err)
 			return
 		}
-		result["credentials"] = OnlineCredentials(a.config.PublicURL, id, password)
+		result["credentials"] = OnlineCredentials(a.config.PublicURL, id, password, a.config.PAPIEnabled)
 		epoch = randomConsoleToken()
 	}
 	err := a.store.consoleChange(r.Context(), identity.Name, "engine."+operation, id, func(tx *sql.Tx) error {
@@ -165,7 +165,10 @@ func (a *api) engineChange(w http.ResponseWriter, r *http.Request, identity cons
 				}
 			}
 		case "ban.save", "ban.remove", "feed.add", "feed.remove":
-			return changeEngineRule(ctx, tx, id, operation, form)
+			if err := changeEngineRule(ctx, tx, id, operation, form); err != nil {
+				return err
+			}
+			return markPAPIRevision(ctx, tx)
 		default:
 			return errEngineInput
 		}

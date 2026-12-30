@@ -242,6 +242,12 @@ CREATE TABLE destination_subscriptions (
 	feed TEXT NOT NULL,
 	PRIMARY KEY(destination,feed)
 );
+`, `
+CREATE TABLE papi_revision (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	stamp INTEGER NOT NULL
+);
+INSERT INTO papi_revision VALUES (1, 0);
 `}
 
 func migrate(ctx context.Context, db *sql.DB) error {

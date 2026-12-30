@@ -42,8 +42,12 @@ func (s *Store) provision(ctx context.Context, id, actor string) (string, error)
 }
 
 // OnlineCredentials formats the credentials consumed by an existing CrowdSec engine.
-func OnlineCredentials(base *url.URL, id, password string) string {
-	return fmt.Sprintf("url: %s\nlogin: %s\npassword: %s\n", strconv.Quote(base.String()), strconv.Quote(id), strconv.Quote(password))
+func OnlineCredentials(base *url.URL, id, password string, papi bool) string {
+	credentials := fmt.Sprintf("url: %s\nlogin: %s\npassword: %s\n", strconv.Quote(base.String()), strconv.Quote(id), strconv.Quote(password))
+	if papi {
+		credentials += fmt.Sprintf("papi_url: %s\n", strconv.Quote(base.String()))
+	}
+	return credentials
 }
 
 var errInvalidCredentials = errors.New("invalid machine_id or password")
@@ -141,10 +145,18 @@ func (a *api) authenticate(ctx context.Context, req watcherRequest) (string, err
 func (a *api) issue(w http.ResponseWriter, machine, epoch string) {
 	now := time.Now().UTC().Truncate(time.Second)
 	exp := now.Add(tokenTTL)
-	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, jwt.RegisteredClaims{
+	claims := struct {
+		jwt.RegisteredClaims
+		Organization string `json:"organization_id,omitempty"`
+		Subscription string `json:"subscription_type,omitempty"`
+	}{RegisteredClaims: jwt.RegisteredClaims{
 		Issuer: issuer, Subject: machine, Audience: jwt.ClaimStrings{watcherAudience}, ID: epoch,
 		IssuedAt: jwt.NewNumericDate(now), ExpiresAt: jwt.NewNumericDate(exp),
-	})
+	}}
+	if a.config.PAPIEnabled {
+		claims.Organization, claims.Subscription = issuer, papiPlan
+	}
+	tok := jwt.NewWithClaims(jwt.SigningMethodHS256, claims)
 	token, err := tok.SignedString(a.key)
 	if err != nil {
 		failure(w, err)

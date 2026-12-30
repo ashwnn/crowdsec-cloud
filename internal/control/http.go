@@ -16,6 +16,7 @@ import (
 // Config defines the HTTP service's advertised origin and provisioning policy.
 type Config struct {
 	PublicURL         *url.URL
+	PAPIEnabled       bool
 	RegistrationToken string
 	ConsolePassword   string
 	ConsoleEnabled    bool
@@ -54,6 +55,13 @@ func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
 	mux.HandleFunc("POST /v3/metrics", a.machine(a.metrics("legacy")))
 	mux.HandleFunc("POST /v3/usage-metrics", a.machine(a.metrics("usage")))
 	mux.HandleFunc("GET /v3/decisions/stream", a.machine(a.stream))
+	if cfg.PAPIEnabled {
+		if cfg.PublicURL == nil {
+			return nil, errors.New("PAPI requires a public URL")
+		}
+		mux.HandleFunc("GET /v1/decisions/stream/poll", a.papiPoll)
+		mux.HandleFunc("GET /v1/permissions", a.machine(a.papiPermissions))
+	}
 	mux.HandleFunc("GET /v3/lists/{list}", a.list)
 	mux.HandleFunc("GET /blocklists/{id}", a.destinationDownload)
 	mux.HandleFunc("GET /healthz", a.health)

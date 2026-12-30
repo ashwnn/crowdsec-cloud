@@ -68,5 +68,8 @@ func (s *Store) changePolicy(ctx context.Context, actor, action, raw, reason str
 			return err
 		}
 	}
+	if err := markPAPIRevision(ctx, tx); err != nil {
+		return err
+	}
 	return tx.Commit()
 }
