@@ -28,13 +28,17 @@ func main() {
 
 func run(ctx context.Context, args []string) error {
 	if len(args) == 0 {
-		return errors.New("usage: crowdsec-cloud serve | provision")
+		return errors.New("usage: crowdsec-cloud serve | provision | policy | refresh-feed")
 	}
 	switch args[0] {
 	case "serve":
 		return serve(ctx, args[1:])
 	case "provision":
 		return provision(ctx, args[1:])
+	case "policy":
+		return policy(ctx, args[1:])
+	case "refresh-feed":
+		return refreshFeed(ctx, args[1:])
 	default:
 		return fmt.Errorf("unknown command %q", args[0])
 	}

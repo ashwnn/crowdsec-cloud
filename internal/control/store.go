@@ -94,6 +94,21 @@ CREATE TABLE delivery (
 	value TEXT NOT NULL,
 	expires_at INTEGER NOT NULL,
 	PRIMARY KEY (machine, value)
+);`, `
+CREATE INDEX signals_reputation ON signals(received_at, value, machine);
+CREATE TABLE feed_snapshots (
+	source TEXT PRIMARY KEY,
+	fetched_at INTEGER NOT NULL,
+	metadata TEXT NOT NULL
+);
+CREATE TABLE policy_audit (
+	id INTEGER PRIMARY KEY,
+	action TEXT NOT NULL,
+	value TEXT NOT NULL,
+	operation TEXT NOT NULL,
+	reason TEXT NOT NULL,
+	expires_at INTEGER NOT NULL,
+	changed_at INTEGER NOT NULL
 );`}
 
 func migrate(ctx context.Context, db *sql.DB) error {

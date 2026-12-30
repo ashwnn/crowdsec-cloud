@@ -37,3 +37,34 @@ response. Withdrawn bans are repeated until their original expiry. Linked feed
 entries may persist in the LAPI until their three-hour decision TTL because the
 engine does not immediately remove entries from an empty list.
 Console enrollment and PAPI are not implemented.
+
+## Reputation, policy and feeds
+
+For each IP reported in the last 24 hours, each distinct watcher contributes
+25 points. At 75 points the IP gets a community ban that expires one hour
+after the latest report. A manual ban for that IP takes precedence; an allow
+overrides overlapping bans and feed entries. Use only trusted watchers: three
+compromised or misconfigured agents can cause a shared ban.
+
+```sh
+./crowdsec-cloud policy --action allow --value 192.0.2.0/24 --duration 24h --reason 'Trusted office'
+./crowdsec-cloud policy --action ban --value 203.0.113.4 --remove --reason 'Reviewed'
+```
+
+Policy changes and their reasons are recorded in the SQLite audit table.
+
+No external feeds are contacted by default. Run these commands explicitly
+(or schedule them against the server database) to import a feed:
+
+```sh
+./crowdsec-cloud refresh-feed --source spamhaus-drop
+./crowdsec-cloud refresh-feed --source tor-exits
+```
+
+[Spamhaus DROP](https://www.spamhaus.org/blocklists/do-not-route-or-peer/) © The
+Spamhaus Project SLU. The database preserves the upstream publication metadata
+and replaces the IPv4 and IPv6 snapshots together. Imported records expire after
+48 hours; review the [DROP terms](https://www.spamhaus.org/drop/terms/) before
+redistributing the data. The [Tor exit list](https://check.torproject.org/torbulkexitlist)
+expires after 24 hours and labels IPs without increasing their score or blocking
+them.

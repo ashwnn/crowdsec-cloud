@@ -92,9 +92,16 @@ func expiries(ctx context.Context, tx *sql.Tx, query string, args ...any) (map[s
 }
 
 func activeBans(ctx context.Context, tx *sql.Tx, now int64) (map[string]int64, error) {
-	active, err := expiries(ctx, tx, "SELECT value, expires_at FROM policy WHERE action = 'ban' AND expires_at > ?", now)
+	active, err := expiries(ctx, tx, correlatedBans, now-int64(reputationWindow/time.Second), now, now)
 	if err != nil {
 		return nil, err
+	}
+	manual, err := expiries(ctx, tx, "SELECT value, expires_at FROM policy WHERE action = 'ban' AND expires_at > ?", now)
+	if err != nil {
+		return nil, err
+	}
+	for value, expiry := range manual {
+		active[value] = expiry
 	}
 	allow, err := expiries(ctx, tx, "SELECT value, expires_at FROM policy WHERE action = 'allow' AND expires_at > ?", now)
 	if err != nil {
