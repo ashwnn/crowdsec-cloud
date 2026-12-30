@@ -129,7 +129,7 @@ func consoleHeaders(w http.ResponseWriter) {
 	w.Header().Set("Cache-Control", "no-store")
 	w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'self'; img-src 'self'; form-action 'self'; frame-ancestors 'none'; base-uri 'none'")
 	w.Header().Set("X-Content-Type-Options", "nosniff")
-	w.Header().Set("Referrer-Policy", "no-referrer")
+	w.Header().Set("Referrer-Policy", "same-origin")
 }
 
 func (a *api) consoleRoutes(mux *http.ServeMux) {
@@ -137,10 +137,18 @@ func (a *api) consoleRoutes(mux *http.ServeMux) {
 	mux.HandleFunc("POST /console/login", a.consoleSignIn)
 	mux.HandleFunc("POST /console/logout", a.consoleAccess(false, a.consoleSignOut))
 	mux.HandleFunc("GET /console/{$}", a.consoleAccess(false, a.console))
+	for _, page := range []string{"fleet", "alerts", "decisions", "blocklists", "allowlists", "topology"} {
+		mux.HandleFunc("GET /console/"+page, a.consoleAccess(false, a.console))
+	}
+	for _, page := range []string{"decisions", "allowlists", "blocklists"} {
+		mux.HandleFunc("POST /console/"+page, a.consoleAccess(true, a.consoleOperation))
+	}
 	mux.HandleFunc("GET /console/style.css", serveConsoleCSS)
 	mux.HandleFunc("GET /api/v1/automation/status", a.automationStatus)
 	mux.HandleFunc("GET /console/settings", a.consoleAccess(true, a.consoleSettings))
 	mux.HandleFunc("POST /console/settings", a.consoleAccess(true, a.consoleSettings))
+	mux.HandleFunc("GET /console/security", a.consoleAccess(false, a.consoleSecurity))
+	mux.HandleFunc("POST /console/security", a.consoleAccess(false, a.consoleSecurity))
 }
 
 func (a *api) consoleForm(w http.ResponseWriter, r *http.Request, expected string) bool {
@@ -162,12 +170,14 @@ func (a *api) consoleForm(w http.ResponseWriter, r *http.Request, expected strin
 var consoleLoginPage = template.Must(template.New("login").Parse(`<!doctype html>
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Sign in · CrowdSec Cloud</title><link rel="stylesheet" href="/console/style.css">
-<main class="frame"><h1>Sign in</h1><p>Access your private control plane.</p>
+<main class="login"><div class="wordmark"><span aria-hidden="true">◈</span> CrowdSec Cloud</div>
+<section class="surface"><h1>Sign in</h1><p>Access your private control plane.</p>
 {{if .Error}}<p role="alert">Unable to sign in. Check your credentials and try again.</p>{{end}}
-<form method="post" action="/console/login"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<p><label>Username <input required name="username" autocomplete="username"></label></p>
-<p><label>Password <input required type="password" name="password" autocomplete="current-password"></label></p>
-<p><button type="submit">Sign in</button></p></form></main></html>`))
+<form class="stack" method="post" action="/console/login"><input type="hidden" name="csrf" value="{{.CSRF}}">
+<label>Username <input required name="username" autocomplete="username" maxlength="32"></label>
+<label>Password <input required type="password" name="password" autocomplete="current-password"></label>
+<label>Authenticator code (if enabled) <input name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+<button type="submit">Sign in</button></form></section></main></html>`))
 
 func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
 	consoleHeaders(w)
@@ -194,6 +204,15 @@ func (a *api) consoleSignIn(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	if bcrypt.CompareHashAndPassword(hash, []byte(r.PostForm.Get("password"))) != nil || err != nil {
+		a.renderConsoleSignIn(w, http.StatusUnauthorized)
+		return
+	}
+	valid, err := a.verifyConsoleTOTP(ctx, user, r.PostForm.Get("code"), time.Now())
+	if err != nil {
+		failure(w, err)
+		return
+	}
+	if !valid {
 		a.renderConsoleSignIn(w, http.StatusUnauthorized)
 		return
 	}

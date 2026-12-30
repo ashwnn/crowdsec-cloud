@@ -3,10 +3,12 @@ package control
 import (
 	"context"
 	"crypto/sha256"
+	"database/sql"
 	"encoding/hex"
 	"encoding/json"
 	"net/http"
 	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 )
@@ -17,9 +19,11 @@ type signal struct {
 	StartAt  string `json:"start_at"`
 	StopAt   string `json:"stop_at"`
 	Source   struct {
-		IP    string `json:"ip"`
-		Range string `json:"range"`
-		Value string `json:"value"`
+		IP      string `json:"ip"`
+		Range   string `json:"range"`
+		Value   string `json:"value"`
+		Country string `json:"cn"`
+		ASN     string `json:"as_number"`
 	} `json:"source"`
 }
 
@@ -89,11 +93,29 @@ func (s *Store) saveSignals(ctx context.Context, machine string, batch []signal,
 			return 0, err
 		}
 		total += n
+		if n != 0 {
+			if err := saveSourceMetadata(ctx, tx, machine, alert, value); err != nil {
+				return 0, err
+			}
+		}
 	}
 	if _, err := tx.ExecContext(ctx, "UPDATE machines SET last_seen = ? WHERE id = ?", now.Unix(), machine); err != nil {
 		return 0, err
 	}
 	return total, tx.Commit()
+}
+
+func saveSourceMetadata(ctx context.Context, tx *sql.Tx, machine string, alert signal, value string) error {
+	country := strings.ToUpper(alert.Source.Country)
+	if len(country) != 2 || country[0] < 'A' || country[0] > 'Z' || country[1] < 'A' || country[1] > 'Z' {
+		country = ""
+	}
+	asn, _ := strconv.ParseUint(strings.TrimPrefix(strings.ToUpper(alert.Source.ASN), "AS"), 10, 32)
+	if country == "" && asn == 0 {
+		return nil
+	}
+	_, err := tx.ExecContext(ctx, "INSERT INTO signal_source_metadata VALUES (?, ?, ?, ?)", machine, alert.id(value), country, asn)
+	return err
 }
 
 func (a *api) metrics(kind string) func(http.ResponseWriter, *http.Request, string) {

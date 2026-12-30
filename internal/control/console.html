@@ -3,38 +3,181 @@
 <head>
   <meta charset="utf-8">
   <meta name="viewport" content="width=device-width, initial-scale=1">
-  <title>Operations · CrowdSec Cloud</title>
+  <title>{{.Title}} · CrowdSec Cloud</title>
   <link rel="stylesheet" href="/console/style.css">
 </head>
 <body>
-  <header class="masthead"><div class="frame"><strong>CrowdSec Cloud</strong><form action="/console/logout" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}"><button type="submit">Sign out</button></form></div></header>
-  <main class="frame">
-    <div class="intro">
-      <div><h1>Operations</h1><p>Review watcher reports and recent alerts from this instance.</p></div>
-      <div>{{if .Identity.Admin}}<a href="/console/settings">Settings</a> · {{end}}<a href="/console/">Refresh view</a></div>
+  <a class="skip" href="#main">Skip to content</a>
+  <aside class="sidebar">
+    <a class="wordmark" href="/console/"><span aria-hidden="true">◈</span> CrowdSec Cloud</a>
+    <nav aria-label="Console">
+      <p>Monitor</p>
+      <a href="/console/" {{if eq .Page ""}}aria-current="page"{{end}}>Overview</a>
+      <a href="/console/fleet" {{if eq .Page "fleet"}}aria-current="page"{{end}}>Fleet</a>
+      <a href="/console/alerts" {{if eq .Page "alerts"}}aria-current="page"{{end}}>Alerts</a>
+      <a href="/console/topology" {{if eq .Page "topology"}}aria-current="page"{{end}}>Topology</a>
+      <p>Protection</p>
+      <a href="/console/decisions" {{if eq .Page "decisions"}}aria-current="page"{{end}}>Decisions</a>
+      <a href="/console/blocklists" {{if eq .Page "blocklists"}}aria-current="page"{{end}}>Community blocklists</a>
+      <a href="/console/allowlists" {{if eq .Page "allowlists"}}aria-current="page"{{end}}>Allowlists</a>
+      <p>Account</p>
+      <a href="/console/security" {{if eq .Page "security"}}aria-current="page"{{end}}>Security</a>
+      {{if .Identity.Admin}}
+      <a href="/console/settings" {{if eq .Page "settings"}}aria-current="page"{{end}}>Settings</a>{{end}}
+    </nav>
+    <div class="account"><strong>{{.Identity.Name}}</strong><span>{{.Identity.Role}}</span>
+      <form action="/console/logout" method="post">
+        <input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+        <button type="submit" class="quiet">Sign out</button>
+      </form>
     </div>
-    <div class="workspace">
-      <section class="watchers" aria-labelledby="watchers">
-        <h2 id="watchers">Watchers</h2>
-        <p>Last metrics report · UTC</p>
-        <ul>
-          {{range .Watchers}}<li><strong>{{.Name}}</strong><span>{{.Status}}{{if .Reported}} · {{.Reported}}{{end}}</span></li>
-          {{else}}<li>No watchers provisioned.</li>{{end}}
-        </ul>
-      </section>
-      <section class="activity" aria-labelledby="alerts">
-        <h2 id="alerts">Recent alerts</h2>
-        <p>Up to 30 reports, newest first · UTC</p>
-        {{if .Alerts}}
-        <div class="table-scroll" tabindex="0" role="region" aria-label="Recent alerts table">
-          <table>
-            <thead><tr><th scope="col">Source</th><th scope="col">Scenario</th><th scope="col">Watcher</th><th scope="col">Received</th></tr></thead>
-            <tbody>{{range .Alerts}}<tr><td><strong>{{.Value}}</strong>{{if .Exit}}<small>Tor exit</small>{{end}}</td><td>{{.Scenario}}</td><td>{{.Watcher}}</td><td>{{.Reported}}</td></tr>{{end}}</tbody>
-          </table>
-        </div>
-        {{else}}<p class="empty">No alerts received yet.</p>{{end}}
-      </section>
-    </div>
+  </aside>
+  <main id="main">
+    <header class="page-head"><p>Private control plane</p><h1>{{.Title}}</h1></header>
+    {{if .Message}}<p class="notice" role="status">{{.Message}}</p>{{end}}
+    {{if eq .Page ""}}
+      <div class="summary">
+        <div><p>Alerts · 24h</p><strong>{{.Stats.Signals}}</strong></div>
+        <div><p>Watchers</p><strong>{{.Stats.Watchers}}</strong></div>
+        <div><p>Active bans</p><strong>{{.Stats.Blocks}}</strong></div>
+        <div><p>Active allows</p><strong>{{.Stats.Allows}}</strong></div>
+      </div>
+      <div class="split">
+        <section class="surface chart">
+          <h2>Alert volume</h2><p>24 hourly buckets · UTC</p>
+          <svg class="plot" width="600" height="180" viewBox="0 0 600 180" role="img" aria-label="{{.Stats.Signals}} alerts across the last 24 hourly buckets">
+            <path d="M0 35H600 M0 77H600 M0 120H600 M0 163H600" class="gridline"></path>
+            {{range .Stats.Series}}<rect class="bar" x="{{.X}}" y="{{.Y}}" width="12" height="{{.Height}}" rx="2"></rect>{{end}}
+          </svg>
+          <div class="plot-labels"><span>24 buckets ago</span><span>12 buckets ago</span><span>Now</span></div>
+        </section>
+        <section class="surface">
+          <h2>Top scenarios</h2><p>Ranked by alert volume</p>
+          <ol class="ranks">{{range .Stats.Scenarios}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong></li>
+          {{else}}<li>No scenarios reported yet.</li>{{end}}</ol>
+        </section>
+      </div>
+      <div class="split even">
+        <section class="surface"><h2>Source countries</h2><p>Optional enrichment reported by watchers</p>
+          <ol class="ranks">{{range .Stats.Countries}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong></li>
+          {{else}}<li>No countries reported.</li>{{end}}</ol></section>
+        <section class="surface"><h2>Source networks</h2><p>Autonomous systems reported by watchers</p>
+          <ol class="ranks">{{range .Stats.Networks}}<li><span>{{.Name}}</span><strong>{{.Count}}</strong></li>
+          {{else}}<li>No ASNs reported.</li>{{end}}</ol></section>
+      </div>
+      <div class="section-title"><h2>Recent alerts</h2><a href="/console/alerts">Explore alerts →</a></div>
+      {{template "alerts" .}}
+      <div class="section-title"><h2>Watcher reports</h2><a href="/console/fleet">View fleet →</a></div>
+      {{template "watchers" .}}
+    {{else if eq .Page "fleet"}}
+      <p class="lede">Watchers report to this instance. Metrics are marked stale after 90 minutes; sign-ins and alerts alone do not count as metrics.</p>
+      {{template "watchers" .}}
+    {{else if eq .Page "alerts"}}
+      <p class="lede">Explore the latest 50 matching reports. Filters match the full scenario, watcher, or source value.</p>
+      <form class="filters" method="get">
+        <label>Scenario <input name="scenario" value="{{.Filter}}" maxlength="256" placeholder="crowdsecurity/ssh-bf"></label>
+        <label>Watcher <input name="watcher" value="{{.Watcher}}" maxlength="64" placeholder="edge-01"></label>
+        <label>Source <input name="source" value="{{.Source}}" maxlength="64" placeholder="192.0.2.10"></label>
+        <button type="submit">Apply filters</button><a href="/console/alerts">Clear</a>
+      </form>
+      {{template "alerts" .}}
+    {{else if or (eq .Page "decisions") (eq .Page "allowlists")}}
+      {{if eq .Page "decisions"}}<p class="lede">Review active manual and corroborated bans. Overlapping allows take precedence; automated bans expire or can be suppressed by an allow.</p>
+      {{else}}<p class="lede">Allow entries take precedence over overlapping central bans and feed ranges.</p>{{end}}
+      {{if .Identity.Admin}}<form class="filters" method="post">
+        <input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+        <label>IP or CIDR <input required name="value" maxlength="64" placeholder="192.0.2.10"></label>
+        <label>Reason <input required name="reason" maxlength="256" placeholder="Why this change?"></label>
+        <label>Duration <input name="duration" value="1h" maxlength="12"></label>
+        <button name="operation" value="save">{{if eq .Page "decisions"}}Save ban{{else}}Save allow{{end}}</button>
+        <button class="quiet" name="operation" value="remove">Remove manual entry</button>
+      </form>{{end}}
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Policy entries"><table>
+        <thead><tr><th scope="col">Value</th><th scope="col">Reason</th><th scope="col">Type</th><th scope="col">Expires · UTC</th></tr></thead>
+        <tbody>{{range .Policies}}<tr><td>{{.Value}}</td><td>{{.Reason}}</td><td>{{if .Manual}}Manual{{else}}Correlated{{end}}</td><td>{{.Expiry}}</td></tr>
+        {{else}}<tr><td colspan="4">No active entries.</td></tr>{{end}}</tbody>
+      </table></div>
+    {{else if eq .Page "blocklists"}}
+      <p class="lede">Sources are opt-in. Refresh built-in feeds to import a new snapshot; enabling a feed lets agents consume its current active entries.</p>
+      <div class="table-scroll" tabindex="0" role="region" aria-label="Community sources"><table>
+        <thead><tr><th scope="col">Source</th><th scope="col">State</th><th scope="col">Entries</th><th scope="col">Last refresh · UTC</th>{{if .Identity.Admin}}<th scope="col">Actions</th>{{end}}</tr></thead>
+        <tbody>{{range .Feeds}}<tr>
+          <td><a href="/console/blocklists?feed={{.ID}}"><strong>{{.Name}}</strong></a><small>{{.Description}}{{if .Terms}} · <a href="{{.Terms}}">Source terms</a>{{end}}</small></td>
+          <td>{{if .Enabled}}Enabled{{else}}Disabled{{end}}</td><td class="tabular-nums">{{.Count}}</td><td>{{.Refreshed}}</td>
+          {{if $.Identity.Admin}}<td><form class="inline" method="post"><input type="hidden" name="csrf" value="{{$.Identity.CSRF}}">
+            <input type="hidden" name="source" value="{{.ID}}">
+            {{if .Enabled}}<button class="quiet" name="operation" value="disable">Disable</button>{{else}}<button class="quiet" name="operation" value="enable">Enable</button>{{end}}
+            {{if .Builtin}}<button class="quiet" name="operation" value="refresh">Refresh</button>{{end}}</form></td>{{end}}
+        </tr>{{end}}</tbody>
+      </table></div>
+      {{if .Entries}}<section class="surface section-gap"><h2>Snapshot preview</h2><p>First 50 active entries · expiry in UTC</p>
+        <ul class="ranks">{{range .Entries}}<li><span>{{.Name}}</span><span>{{.Date}}</span></li>{{end}}</ul></section>{{end}}
+      {{if .Identity.Admin}}<section class="surface section-gap"><h2>Custom list</h2><p>A local snapshot is replaced when you reuse its name. Entries expire after seven days.</p>
+      <form class="stack" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+        <label>List name <input name="source" maxlength="32" required placeholder="site-policy"></label>
+        <label>Addresses or CIDRs <textarea name="entries" rows="4" required placeholder="192.0.2.10"></textarea></label>
+        <button name="operation" value="custom">Save snapshot</button>
+      </form></section>{{end}}
+    {{else if eq .Page "topology"}}
+      <p class="lede">Watchers upload signals to this control plane and pull shared lists. Bouncers stay connected to their own CrowdSec Local API.</p>
+      <figure class="surface topology">
+        <ol><li><span>01 · Detection</span><strong>{{.Stats.Watchers}} watcher(s)</strong><small>CrowdSec Security Engines</small></li>
+          <li><span>02 · Coordination</span><strong>Control plane</strong><small>Private CAPI · HTTPS</small></li>
+          <li><span>03 · Enforcement</span><strong>Local bouncers</strong><small>Connect to LAPI, not CAPI</small></li></ol>
+        <figcaption>Logical flow, not a live network inventory. This instance does not enumerate bouncers.</figcaption>
+      </figure>
+    {{else if eq .Page "settings"}}{{template "settings" .}}
+    {{else if eq .Page "security"}}
+      <section class="surface"><h2>Authenticator app</h2>
+      <p>{{if .TOTPEnabled}}A code is required when you sign in.{{else}}Require a rotating six-digit code in addition to your password.{{end}}</p>
+      {{if .TOTPSeed}}<p class="notice">Add this setup key to your authenticator app and store a copy in a safe place: <code>{{.TOTPSeed}}</code></p>{{end}}
+      <form class="stack" method="post">
+        <input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+        {{if or .TOTPSeed .TOTPEnabled}}
+        {{if .TOTPSeed}}<input type="hidden" name="seed" value="{{.TOTPSeed}}">{{end}}
+        <label>Current password <input required type="password" name="password" autocomplete="current-password"></label>
+        <label>Authenticator code <input required name="code" inputmode="numeric" autocomplete="one-time-code" maxlength="6"></label>
+        {{if .TOTPEnabled}}<button name="operation" value="disable">Disable two-step sign-in</button>
+        {{else}}<button name="operation" value="enable">Enable two-step sign-in</button>{{end}}
+        {{else}}<button name="operation" value="start">Set up authenticator</button>{{end}}
+      </form></section>
+    {{end}}
   </main>
 </body>
 </html>
+
+{{define "alerts"}}
+<div class="table-scroll" tabindex="0" role="region" aria-label="Alert reports"><table>
+  <thead><tr><th scope="col">Source</th><th scope="col">Scenario</th><th scope="col">Watcher</th><th scope="col">Received · UTC</th></tr></thead>
+  <tbody>{{range .Alerts}}<tr><td><strong>{{.Value}}</strong>{{if .Exit}}<small>Tor exit</small>{{end}}</td><td>{{.Scenario}}</td><td>{{.Watcher}}</td><td>{{.Reported}}</td></tr>
+  {{else}}<tr><td colspan="4">No matching alerts.</td></tr>{{end}}</tbody>
+</table></div>
+{{end}}
+
+{{define "watchers"}}
+<div class="table-scroll" tabindex="0" role="region" aria-label="Watchers"><table>
+  <thead><tr><th scope="col">Watcher</th><th scope="col">Status</th><th scope="col">Last metrics · UTC</th></tr></thead>
+  <tbody>{{range .Watchers}}<tr><td><strong>{{.Name}}</strong></td><td><span class="tag">{{.Status}}</span></td><td>{{if .Reported}}{{.Reported}}{{else}}Not reported{{end}}</td></tr>
+  {{else}}<tr><td colspan="3">No watchers provisioned.</td></tr>{{end}}</tbody>
+</table></div>
+{{end}}
+
+{{define "settings"}}
+{{if .Token}}<p class="notice">Copy this token now. It will not appear again. <code>{{.Token}}</code></p>{{end}}
+<section class="surface"><h2>Users</h2><p>Viewers can inspect data; administrators can change policy and accounts.</p>
+<ul class="ranks">{{range .Users}}<li><strong>{{.Name}}</strong><span>{{.Detail}}</span></li>{{end}}</ul>
+<form class="filters" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+<label>Username <input required name="username" autocomplete="off" maxlength="32"></label>
+<label>Role <select name="role"><option>viewer</option><option>admin</option></select></label>
+<label>Password <input required type="password" name="password" autocomplete="new-password" minlength="16"></label>
+<button name="operation" value="user.create">Create user</button>
+<button class="quiet" name="operation" value="user.password">Reset password</button></form></section>
+<section class="surface section-gap"><h2>Automation tokens</h2><p>Read-only status API · expires after 30 days</p>
+<form class="filters" method="post"><input type="hidden" name="csrf" value="{{.Identity.CSRF}}">
+<label>Token label <input required name="label" maxlength="64"></label>
+<button name="operation" value="token.create">Create token</button></form>
+<ul class="ranks">{{range .Tokens}}<li><span>{{.Detail}} · {{.Date}}</span><form method="post"><input type="hidden" name="csrf" value="{{$.Identity.CSRF}}">
+<input type="hidden" name="id" value="{{.Name}}"><button class="quiet" name="operation" value="token.revoke">Revoke</button></form></li>{{else}}<li>No active tokens.</li>{{end}}</ul></section>
+<section class="surface section-gap"><h2>Audit log</h2><p>Recent console administration · UTC</p>
+<ul class="ranks">{{range .Audit}}<li><span>{{.Name}} · {{.Detail}}</span><span>{{.Date}}</span></li>{{end}}</ul></section>
+{{end}}

@@ -26,15 +26,15 @@ func (s *Store) SetPolicy(ctx context.Context, action, raw, reason string, ttl t
 		return errors.New("duration must be between 1s and 8760h")
 	}
 	now := time.Now()
-	return s.changePolicy(ctx, action, raw, reason, now.Unix(), now.Add(ttl).Unix(), false)
+	return s.changePolicy(ctx, "", action, raw, reason, now.Unix(), now.Add(ttl).Unix(), false)
 }
 
 // RemovePolicy removes an override, recording its removal.
 func (s *Store) RemovePolicy(ctx context.Context, action, raw, reason string) error {
-	return s.changePolicy(ctx, action, raw, reason, time.Now().Unix(), 0, true)
+	return s.changePolicy(ctx, "", action, raw, reason, time.Now().Unix(), 0, true)
 }
 
-func (s *Store) changePolicy(ctx context.Context, action, raw, reason string, now, expiry int64, remove bool) error {
+func (s *Store) changePolicy(ctx context.Context, actor, action, raw, reason string, now, expiry int64, remove bool) error {
 	value, _ := address(strings.TrimSpace(raw))
 	reason = strings.TrimSpace(reason)
 	if value == "" || (action != "allow" && action != "ban") || len(reason) < 1 || len(reason) > 256 {
@@ -62,6 +62,11 @@ func (s *Store) changePolicy(ctx context.Context, action, raw, reason string, no
 	if _, err := tx.ExecContext(ctx, `INSERT INTO policy_audit (action, value, operation, reason, expires_at, changed_at)
 		VALUES (?, ?, ?, ?, ?, ?)`, action, value, operation, reason, expiry, now); err != nil {
 		return err
+	}
+	if actor != "" {
+		if err := consoleAudit(ctx, tx, actor, "policy."+action+"."+operation, value); err != nil {
+			return err
+		}
 	}
 	return tx.Commit()
 }

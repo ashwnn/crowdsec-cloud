@@ -134,7 +134,9 @@ func (s *Store) listEntries(ctx context.Context, name string, now int64) (map[st
 		return allow, err
 	}
 	values, err := expiries(ctx, tx, `SELECT value, MAX(expires_at) FROM feed_entries
-		WHERE feed <> 'tor-exits' AND expires_at > ? GROUP BY value`, now)
+		WHERE feed <> 'tor-exits' AND expires_at > ?
+		AND NOT EXISTS (SELECT 1 FROM feed_preferences WHERE source = feed AND enabled = 0)
+		GROUP BY value`, now)
 	if err != nil {
 		return nil, err
 	}

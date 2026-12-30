@@ -21,6 +21,10 @@ type feedSnapshot struct {
 
 // RefreshFeed downloads and atomically replaces one supported feed.
 func (s *Store) RefreshFeed(ctx context.Context, name string) (int, error) {
+	return s.refreshFeed(ctx, name, "")
+}
+
+func (s *Store) refreshFeed(ctx context.Context, name, actor string) (int, error) {
 	client := &http.Client{Timeout: 30 * time.Second}
 	var snap feedSnapshot
 	var ttl time.Duration
@@ -57,7 +61,7 @@ func (s *Store) RefreshFeed(ctx context.Context, name string) (int, error) {
 	default:
 		return 0, fmt.Errorf("unknown feed %q", name)
 	}
-	return s.replaceFeed(ctx, name, snap, time.Now(), ttl)
+	return s.replaceFeedAudit(ctx, name, snap, time.Now(), ttl, actor, "feed.refresh")
 }
 
 func fetchFeed(ctx context.Context, client *http.Client, address string) ([]byte, error) {
@@ -152,6 +156,10 @@ func parseTor(raw []byte) (feedSnapshot, error) {
 }
 
 func (s *Store) replaceFeed(ctx context.Context, name string, snap feedSnapshot, now time.Time, ttl time.Duration) (int, error) {
+	return s.replaceFeedAudit(ctx, name, snap, now, ttl, "", "")
+}
+
+func (s *Store) replaceFeedAudit(ctx context.Context, name string, snap feedSnapshot, now time.Time, ttl time.Duration, actor, action string) (int, error) {
 	tx, err := s.db.BeginTx(ctx, nil)
 	if err != nil {
 		return 0, err
@@ -173,6 +181,11 @@ func (s *Store) replaceFeed(ctx context.Context, name string, snap feedSnapshot,
 	if _, err := tx.ExecContext(ctx, `INSERT INTO feed_snapshots VALUES (?, ?, ?)
 		ON CONFLICT(source) DO UPDATE SET fetched_at = excluded.fetched_at, metadata = excluded.metadata`, name, now.Unix(), string(snap.metadata)); err != nil {
 		return 0, err
+	}
+	if actor != "" {
+		if err := consoleAudit(ctx, tx, actor, action, name); err != nil {
+			return 0, err
+		}
 	}
 	return len(seen), tx.Commit()
 }

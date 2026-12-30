@@ -4,7 +4,6 @@ import (
 	"context"
 	"database/sql"
 	"errors"
-	"html/template"
 	"net/http"
 	"regexp"
 	"strings"
@@ -121,27 +120,6 @@ func (a *api) automationStatus(w http.ResponseWriter, r *http.Request) {
 
 type settingsRow struct{ Name, Detail, Date string }
 
-var settingsPage = template.Must(template.New("settings").Parse(`<!doctype html><html lang="en">
-<meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Settings · CrowdSec Cloud</title><link rel="stylesheet" href="/console/style.css">
-<main class="frame"><p><a href="/console/">Operations</a></p><h1>Settings</h1>
-{{if .Message}}<p role="status">{{.Message}}</p>{{end}}
-{{if .Token}}<p>Copy this token now. It will not appear again. <code>{{.Token}}</code></p>{{end}}
-<section><h2>Users</h2><ul>{{range .Users}}<li>{{.Name}} · {{.Detail}}</li>{{end}}</ul>
-<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Username <input required name="username" autocomplete="off"></label>
-<label>Role <select name="role"><option>viewer</option><option>admin</option></select></label>
-<label>Password <input required type="password" name="password" autocomplete="new-password" minlength="16"></label>
-<button name="operation" value="user.create">Create user</button>
-<button name="operation" value="user.password">Reset password</button></form></section>
-<section><h2>Automation tokens</h2><p>Read-only status API · expires after 30 days</p>
-<form method="post"><input type="hidden" name="csrf" value="{{.CSRF}}">
-<label>Token label <input required name="label" maxlength="64"></label>
-<button name="operation" value="token.create">Create token</button></form>
-<ul>{{range .Tokens}}<li>{{.Detail}} · {{.Date}}<form method="post"><input type="hidden" name="csrf" value="{{$.CSRF}}">
-<input type="hidden" name="id" value="{{.Name}}"><button name="operation" value="token.revoke">Revoke</button></form></li>{{end}}</ul></section>
-<section><h2>Audit log</h2><ul>{{range .Audit}}<li>{{.Date}} · {{.Name}} · {{.Detail}}</li>{{end}}</ul></section></main></html>`))
-
 func (a *api) consoleSettings(w http.ResponseWriter, r *http.Request, identity consoleIdentity) {
 	ctx := r.Context()
 	var token, message string
@@ -193,9 +171,10 @@ func (a *api) consoleSettings(w http.ResponseWriter, r *http.Request, identity c
 			return
 		}
 	}
-	w.Header().Set("Content-Type", "text/html; charset=utf-8")
-	_ = settingsPage.Execute(w, struct {
-		CSRF, Token, Message string
-		Users, Tokens, Audit []settingsRow
-	}{identity.CSRF, token, message, rows[0], rows[1], rows[2]})
+	status := http.StatusOK
+	if message != "" {
+		status = http.StatusBadRequest
+	}
+	a.renderConsole(w, consoleData{Page: "settings", Title: "Settings", Identity: identity,
+		Token: token, Message: message, Users: rows[0], Tokens: rows[1], Audit: rows[2]}, status)
 }

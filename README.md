@@ -67,7 +67,7 @@ The SQLite file contains sensitive state and must be backed up and protected.
 | Endpoint | Purpose |
 | --- | --- |
 | `POST /v3/watchers`, `POST /v3/watchers/login` | Gated registration and machine authentication. |
-| `POST /v3/signals` | Accept gzip or JSON (6 MiB decoded, 200 signals); retain normalized source, scenario, reporting agent and receipt time. Ignore alert context and raw events. |
+| `POST /v3/signals` | Accept gzip or JSON (6 MiB decoded, 200 signals); retain normalized source, scenario, reporting agent, receipt time and optional country code/ASN from the watcher. Ignore coordinates, alert context and raw events. |
 | `POST /v3/metrics/`, `POST /v3/usage-metrics` | Keep the latest report of each kind per authenticated watcher. |
 | `GET /v3/decisions/stream` | Startup snapshot or per-machine delta, respecting community and additional pull toggles. |
 | `GET /v3/lists/{list}` | Read a linked blocklist or allowlist. The stream supplies a short-lived, list-specific key; redact query strings from proxy access logs. |
@@ -118,6 +118,17 @@ invalidate that user's sessions and automation tokens. Tokens are displayed
 once and expire after 30 days. Pass them as `Authorization: Bearer …` to
 `GET /api/v1/automation/status` for aggregate watcher and signal counts; they
 cannot authenticate to CAPI or the browser console.
+In **Security**, each user can enable a six-digit authenticator code. Save the
+setup key securely before enabling it; password resets do not bypass two-step
+sign-in. The same code cannot be used twice, so wait for the next code if needed
+after enrollment.
+
+The overview charts the last 24 hourly buckets; geography is based only on
+metadata supplied by watchers. Fleet status uses the last metrics report.
+The topology is a logical diagram, not an inventory of individual bouncers.
+Community feeds are refreshed on demand. Use the CLI with a local scheduler
+if you want periodic imports; disabling a feed in the console prevents its
+current and future cached entries from being distributed.
 
 Use `docker compose exec -T cloud crowdsec-cloud` for the policy and feed
 commands above. Outside Compose, `serve` also supports direct TLS with

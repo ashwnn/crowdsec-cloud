@@ -53,6 +53,9 @@ func consolePost(h http.Handler, path string, cookie *http.Cookie, form url.Valu
 func browserLogin(t *testing.T, h http.Handler, username, password string) *http.Cookie {
 	t.Helper()
 	page := request(t, h, http.MethodGet, "/console/login", "", nil)
+	if got := page.Header().Get("Referrer-Policy"); got != "same-origin" {
+		t.Fatalf("login referrer policy: %q", got)
+	}
 	if cookies := page.Result().Cookies(); len(cookies) == 1 {
 		login := cookies[0]
 		w := consolePost(h, "/console/login", login, url.Values{"csrf": {login.Value}, "username": {username}, "password": {password}})
@@ -106,5 +109,74 @@ func TestConsolePrivileges(t *testing.T) {
 	h.ServeHTTP(w, r)
 	if w.Code != http.StatusSeeOther {
 		t.Fatalf("logged-out session reused: %d", w.Code)
+	}
+}
+
+func TestConsoleRoutesAndPolicy(t *testing.T) {
+	s := newTestStore(t)
+	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase"})
+	admin := browserLogin(t, h, "admin", "test-console-passphrase")
+	csrf := consoleCSRF(admin.Value)
+	for _, entry := range []struct{ page, title string }{
+		{"fleet", "Fleet"}, {"alerts?scenario=test", "Alerts"}, {"decisions", "Decisions"},
+		{"blocklists", "Community blocklists"}, {"allowlists", "Allowlists"}, {"topology", "Topology"}, {"settings", "Settings"},
+		{"security", "Account security"},
+	} {
+		r := httptest.NewRequest(http.MethodGet, "/console/"+entry.page, nil)
+		r.AddCookie(admin)
+		w := httptest.NewRecorder()
+		h.ServeHTTP(w, r)
+		if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), "<h1>"+entry.title+"</h1>") {
+			t.Errorf("%s: status %d, missing heading %s", entry.page, w.Code, entry.title)
+		}
+	}
+	form := url.Values{"csrf": {csrf}, "operation": {"save"}, "value": {"192.0.2.8"}, "reason": {"incident 7"}, "duration": {"2h"}}
+	if w := consolePost(h, "/console/decisions", admin, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("create ban: %d", w.Code)
+	}
+	form = url.Values{"csrf": {csrf}, "operation": {"custom"}, "source": {"lab"}, "entries": {"198.51.100.0/24"}}
+	if w := consolePost(h, "/console/blocklists", admin, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("create custom feed: %d", w.Code)
+	}
+	list, err := s.listEntries(t.Context(), "range", time.Now().Unix())
+	if err != nil || list["198.51.100.0/24"] == 0 {
+		t.Fatalf("missing distributed range: %v %v", list, err)
+	}
+	form.Set("operation", "disable")
+	form.Set("source", "local.lab")
+	if w := consolePost(h, "/console/blocklists", admin, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("disable custom feed: %d", w.Code)
+	}
+	if list, err := s.listEntries(t.Context(), "range", time.Now().Unix()); err != nil || len(list) != 0 {
+		t.Fatalf("disabled feed still distributed: %v %v", list, err)
+	}
+}
+
+func TestConsoleTOTP(t *testing.T) {
+	s := newTestStore(t)
+	h := newTestHandler(t, s, Config{ConsolePassword: "test-console-passphrase"})
+	admin := browserLogin(t, h, "admin", "test-console-passphrase")
+	seed := []byte("12345678901234567890")
+	if code := totpAt(seed, 1); code != "287082" {
+		t.Fatalf("RFC 6238 vector: got %s", code)
+	}
+	counter := time.Now().Unix() / 30
+	form := url.Values{"csrf": {consoleCSRF(admin.Value)}, "operation": {"enable"},
+		"password": {"test-console-passphrase"}, "seed": {totpEncoding.EncodeToString(seed)}, "code": {totpAt(seed, counter-1)}}
+	if w := consolePost(h, "/console/security", admin, form); w.Code != http.StatusSeeOther {
+		t.Fatalf("TOTP enrollment: %d", w.Code)
+	}
+	for _, item := range []struct {
+		code   string
+		status int
+	}{
+		{"", http.StatusUnauthorized}, {totpAt(seed, counter), http.StatusSeeOther}, {totpAt(seed, counter), http.StatusUnauthorized},
+	} {
+		page := request(t, h, http.MethodGet, "/console/login", "", nil)
+		c := page.Result().Cookies()[0]
+		w := consolePost(h, "/console/login", c, url.Values{"csrf": {c.Value}, "username": {"admin"}, "password": {"test-console-passphrase"}, "code": {item.code}})
+		if w.Code != item.status {
+			t.Fatalf("TOTP sign-in: %d want %d", w.Code, item.status)
+		}
 	}
 }

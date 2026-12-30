@@ -135,6 +135,23 @@ CREATE TABLE console_audit (
 	action TEXT NOT NULL,
 	target TEXT NOT NULL,
 	created_at INTEGER NOT NULL
+);`, `
+CREATE TABLE signal_source_metadata (
+	machine TEXT NOT NULL,
+	signal_id TEXT NOT NULL,
+	country TEXT NOT NULL,
+	asn INTEGER NOT NULL,
+	PRIMARY KEY (machine, signal_id),
+	FOREIGN KEY (machine, signal_id) REFERENCES signals(machine, id) ON DELETE CASCADE
+);
+CREATE TABLE feed_preferences (
+	source TEXT PRIMARY KEY,
+	enabled INTEGER NOT NULL CHECK (enabled IN (0, 1))
+);`, `
+CREATE TABLE console_totp (
+	username TEXT PRIMARY KEY REFERENCES console_users(name) ON DELETE CASCADE,
+	seed BLOB NOT NULL,
+	last_counter INTEGER NOT NULL
 );`}
 
 func migrate(ctx context.Context, db *sql.DB) error {
