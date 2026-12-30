@@ -24,7 +24,7 @@ export function Overview() {
     void navigate({ pathname: '/alerts', search: next.toString() });
   }
   return <>
-    <PageHeading title="Security overview" hint="Alerts, active policy, and engine health across your workspace."
+    <PageHeading title="Security Overview" hint="Alerts, active policy, and engine health across your workspace."
       action={<span className="live-label"><span className="status-dot" /> Control plane online</span>} />
     <Data query={query} onRetry={refresh}>{({ stats, series, range, alerts }) => <>
       <div className="signal-strip">
@@ -34,26 +34,26 @@ export function Overview() {
         <Metric label="Feed entries" value={stats.Origins.Parts.find(part => part.Name === 'Feed')?.Count ?? 0} detail="Unique, after policy" icon={<Database size={16} />} />
       </div>
       <div className="split wide">
-        <Section title="Alert activity" hint="Volume by scenario · drag the range track to zoom">
+        <Section title="Alert Activity" hint="Volume by scenario · drag the range track to zoom">
           {series.length ? <Suspense fallback={<Loading />}><AlertVolume points={series} range={range} onScenario={filter} onRange={(from, to) => {
             const next = new URLSearchParams(params);
             next.set('from', String(from)); next.set('to', String(to)); setParams(next, { replace: true });
           }} /></Suspense> : <Empty>No alerts in this time range.</Empty>}
         </Section>
-        <Section title="Decision origins" hint="Live snapshot · not a count of blocked requests">
+        <Section title="Decision Origins" hint="Live snapshot · not a count of blocked requests">
           <Suspense fallback={<Loading />}><Origins parts={stats.Origins.Parts} /></Suspense>
           <Link className="section-foot text-link" to={{ pathname: '/decisions', search: preserveRange(params).toString() }}>Review decisions <ArrowRight size={14} aria-hidden="true" /></Link>
         </Section>
       </div>
       <div className="split map-split">
-        <Section title="Source geography" hint="Country attribution from incoming reports"><Suspense fallback={<Loading />}><WorldMap countries={stats.Map} /></Suspense></Section>
-        <Section title="Detection leaders" hint="Most active scenarios and networks">
+        <Section title="Source Geography" hint="Country attribution from incoming reports"><Suspense fallback={<Loading />}><WorldMap countries={stats.Map} /></Suspense></Section>
+        <Section title="Detection Leaders" hint="Most active scenarios and networks">
           <Ranking items={stats.Scenarios} onSelect={filter} />
           <div className="section-divider" />
           <Ranking items={stats.Networks} />
         </Section>
       </div>
-      <Section title="Recent signals" hint="Latest alerts received in the selected range"
+      <Section title="Recent Signals" hint="Latest alerts received in the selected range"
         action={<Link className="text-link" to={{ pathname: '/alerts', search: preserveRange(params).toString() }}>Explore alerts <ArrowRight size={14} aria-hidden="true" /></Link>}>
         <AlertTable alerts={alerts} />
       </Section>
@@ -77,7 +77,7 @@ export function Alerts() {
   const [params, setParams] = useSearchParams();
   const { query, refresh } = useQuery('alerts?' + params, alertsSchema);
   return <>
-    <PageHeading title="Alert explorer" hint="Investigate signals received from your security engines."
+    <PageHeading title="Alert Explorer" hint="Investigate signals received from your security engines."
       action={<a className="button" href={'/api/console/alerts/export.csv?' + params}>Export CSV</a>} />
     <Section title="Signals" hint={rangeLabel(params)}>
       <Data query={query} onRetry={refresh}>{data => <>
@@ -127,17 +127,17 @@ export function AlertIP() {
   const [params] = useSearchParams();
   const { query, refresh } = useQuery('alerts/ip/' + encodeURIComponent(ip ?? '') + '?' + params, alertIPSchema);
   return <>
-    <PageHeading title={ip ?? 'IP investigation'} hint="Investigate activity and active policy involving this address."
+    <PageHeading title={ip ?? 'IP Investigation'} hint="Investigate activity and active policy involving this address."
       action={<Link className="button" to={{ pathname: '/alerts', search: preserveRange(params).toString() }}>Back to alerts</Link>} />
     <Data query={query} onRetry={refresh}>{data => <>
-      <Section title="Feed membership" hint="Enabled feeds with a matching address or range.">
+      <Section title="Feed Membership" hint="Enabled feeds with a matching address or range.">
         {data.feeds.length ? <ul className="section-foot">{data.feeds.map(feed => <li key={feed}>{feed === 'tor-exits' ? 'Tor exit' : feed}</li>)}</ul> : <Empty>No active feed matches.</Empty>}
       </Section>
-      <Section title="Active decisions">
+      <Section title="Active Decisions">
         {data.decisions.length ? <Table columns={['Target', 'Origin', 'Expiry (UTC)']}>{data.decisions.map(item =>
           <tr key={item.Value}><td>{item.Value}</td><td>{item.Reason}</td><td>{item.Expiry}</td></tr>)}</Table> : <Empty>No active bans covering this address.</Empty>}
       </Section>
-      <Section title="Scenarios and engines" hint={rangeLabel(params)}>
+      <Section title="Scenarios and Engines" hint={rangeLabel(params)}>
         <div className="section-foot"><p>Scenarios: {data.facets.scenario.map(item => `${item.value} (${item.count})`).join(', ') || 'None'}</p>
           <p>Engines: {data.facets.machine.map(item => `${item.value} (${item.count})`).join(', ') || 'None'}</p></div>
       </Section>
@@ -164,13 +164,13 @@ export function TopologyPage() {
   const { query, refresh } = useQuery('topology', topologySchema);
   const [selected, setSelected] = useState<number | null>(null);
   return <>
-    <PageHeading title="Delivery topology" hint="Follow feeds and watchers through the private control plane to reported enforcement points." />
+    <PageHeading title="Delivery Topology" hint="Follow feeds and watchers through the private control plane to reported enforcement points." />
     <Data query={query} onRetry={refresh}>{({ topology }) => {
       const node = selected === null ? undefined : topology.Nodes[selected];
       return <>
-        <Section title="Integration graph" hint="Select a node to inspect reported status. Connections are inferred, not live probes.">
+        <Section title="Integration Graph" hint="Select a node to inspect reported status. Connections are inferred, not live probes.">
           <div className="topology-scroll"><svg className="topology-graph" viewBox={`0 0 1060 ${topology.Height}`}
-            width="1060" height={topology.Height} role="group" aria-label="Integration graph">
+            width="1060" height={topology.Height} role="group" aria-label="Integration Graph">
             {topology.Edges.map((edge, index) => <path key={index} d={edge} />)}
             {topology.Nodes.map((item, index) => <g key={index} className={`node ${index === selected ? 'is-selected' : ''}`}
               role="button" tabIndex={0} aria-label={item.Name} aria-pressed={index === selected} transform={`translate(${item.X} ${item.Y})`}
@@ -185,7 +185,7 @@ export function TopologyPage() {
           <div className="section-foot flex gap-2 items-center" aria-live="polite"><GitFork size={15} aria-hidden="true" />
             {node ? <><strong>{node.Name}</strong><span className="muted">{node.Detail}</span></> : <span className="muted">Select any node to see details.</span>}</div>
         </Section>
-        <Section title="Distribution flow" hint="Connection counts · not traffic or blocks">
+        <Section title="Distribution Flow" hint="Connection counts · not traffic or blocks">
           <Suspense fallback={<Loading />}><DeliveryFlow feeds={topology.Feeds} watchers={topology.Watchers} bouncers={topology.Bouncers} /></Suspense>
         </Section>
       </>;

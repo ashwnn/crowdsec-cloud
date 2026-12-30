@@ -18,8 +18,8 @@ const pages = [
   { path: '/decisions', label: 'Decisions', icon: ShieldOff, group: 'Policy' },
   { path: '/allowlists', label: 'Allowlists', icon: ListChecks, group: 'Policy' },
   { path: '/blocklists', label: 'Blocklists', icon: ArrowDownToLine, group: 'Policy' },
-  { path: '/settings', label: 'Settings', icon: Settings2, group: 'Workspace admin' },
-  { path: '/security', label: 'Account security', icon: Shield, group: 'Workspace admin' },
+  { path: '/settings', label: 'Settings', icon: Settings2, group: 'Workspace Admin' },
+  { path: '/security', label: 'Account Security', icon: Shield, group: 'Workspace Admin' },
 ] as const;
 
 type Appearance = 'system' | 'light' | 'dark';
@@ -60,7 +60,7 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
     return () => window.removeEventListener('keydown', shortcut);
   }, []);
   const navigation = <nav aria-label="Workspace">
-    {(['Workspace', 'Policy', 'Workspace admin'] as const).map(group => <div className="nav-group" key={group}>
+    {(['Workspace', 'Policy', 'Workspace Admin'] as const).map(group => <div className="nav-group" key={group}>
       <p>{group}</p>{allowed.filter(page => page.group === group).map(({ path, label, icon: Icon }) =>
         <NavLink key={path} end to={{ pathname: path, search: range }} onClick={() => setMobile(false)}>
           <Icon size={16} aria-hidden="true" />{label}
@@ -78,7 +78,7 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
         <Dialog.Root open={mobile} onOpenChange={setMobile}>
           <Dialog.Trigger asChild><Button className="icon-button mobile-nav" aria-label="Open navigation"><Menu size={18} /></Button></Dialog.Trigger>
           <Dialog.Portal><div className="overlay" aria-hidden="true" /><Dialog.Content className="mobile-menu">
-            <Dialog.Title className="sr-only">Workspace navigation</Dialog.Title><Dialog.Description className="sr-only">Choose a workspace page.</Dialog.Description>
+            <Dialog.Title className="sr-only">Workspace Navigation</Dialog.Title><Dialog.Description className="sr-only">Choose a workspace page.</Dialog.Description>
             <Brand /><Dialog.Close className="button icon-button close" aria-label="Close navigation"><X size={18} /></Dialog.Close>{navigation}
           </Dialog.Content></Dialog.Portal>
         </Dialog.Root>
@@ -96,7 +96,7 @@ export function Shell({ session, children, onSignOut }: { session: Session; chil
             <Dropdown.Trigger asChild><Button className="avatar" aria-label={'Account: ' + session.name}>{session.name.slice(0, 2).toUpperCase()}</Button></Dropdown.Trigger>
             <Dropdown.Portal><Dropdown.Content className="menu" align="end" sideOffset={7}>
               <Dropdown.Label>{session.name} · {session.role}</Dropdown.Label>
-              <Dropdown.Item asChild><Link to="/security"><Shield size={15} aria-hidden="true" />Account security</Link></Dropdown.Item>
+              <Dropdown.Item asChild><Link to="/security"><Shield size={15} aria-hidden="true" />Account Security</Link></Dropdown.Item>
               <Dropdown.Separator />
               <Dropdown.Label><SunMoon size={15} aria-hidden="true" /> Appearance</Dropdown.Label>
               <Dropdown.RadioGroup value={appearance} onValueChange={value => { if (value === 'system' || value === 'dark' || value === 'light') setAppearance(value); }}>
@@ -131,7 +131,7 @@ function CommandPalette({ open, onOpenChange, pages: items, range }: {
   }
   return <Dialog.Root open={open} onOpenChange={close}>
     <Dialog.Portal><div className="overlay" aria-hidden="true" /><Dialog.Content className="palette">
-      <Dialog.Title className="sr-only">Command palette</Dialog.Title><Dialog.Description className="sr-only">Search for a workspace page.</Dialog.Description>
+      <Dialog.Title className="sr-only">Command Palette</Dialog.Title><Dialog.Description className="sr-only">Search for a workspace page.</Dialog.Description>
       <div className="palette-input"><Search size={20} aria-hidden="true" /><input value={query} aria-label="Search pages"
         placeholder="Go to a page…" aria-controls="command-results"
         onChange={event => { setQuery(event.target.value); setActive(0); }}

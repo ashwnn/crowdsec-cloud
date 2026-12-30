@@ -48,7 +48,7 @@ export function App() {
       <Route path="remediation" element={<Remediation session={session} />} />
       <Route path="settings" element={isAdmin ? <Settings session={session} onSignedOut={refresh} /> : <Navigate to="/" replace />} />
       <Route path="security" element={<Security session={session} onSignedOut={refresh} />} />
-      <Route path="*" element={<><PageHeading title="Page not found" hint="The requested workspace page does not exist." />
+      <Route path="*" element={<><PageHeading title="Page Not Found" hint="The requested workspace page does not exist." />
         <Link className="button" to="/">Back to overview</Link></>} />
     </Routes></Suspense>
   </Shell>;
@@ -70,10 +70,10 @@ function Login({ onSignedIn }: { onSignedIn: () => void }) {
   return <main className="login-layout">
     <section className="login-intro"><Brand /><div className="login-illustration" aria-hidden="true">
       <div /><div /><div /><div /><LockKeyhole size={30} />
-    </div><p className="eyebrow">Private control plane</p><h1>Security, on your terms.</h1>
+    </div><p className="eyebrow">Private control plane</p><h1>Security, on Your Terms.</h1>
       <p>Monitor your engines, investigate alerts, and manage remediation from your own infrastructure.</p></section>
     <section className="login-form"><div>
-      <p className="eyebrow">Workspace access</p><h2>Sign in</h2><p>Use your local account to open the console.</p>
+      <p className="eyebrow">Workspace access</p><h2>Sign In</h2><p>Use your local account to open the console.</p>
       <form className="form-stack" onSubmit={submit}>
         <Field label="Username" name="username" autoComplete="username" maxLength={32} required />
         <Field label="Password" name="password" type="password" autoComplete="current-password" required />

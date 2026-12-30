@@ -28,7 +28,7 @@ export function Settings({ session, onSignedOut }: AccessProps) {
     }, 'Workspace settings updated.');
   }
   return <>
-    <PageHeading title="Workspace settings" hint="Manage local accounts, automation access, and the administrative audit trail." />
+    <PageHeading title="Workspace Settings" hint="Manage local accounts, automation access, and the administrative audit trail." />
     {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <>
       <Section title="Users" hint="Admins manage the workspace. Viewers can inspect operational data."
@@ -47,10 +47,10 @@ export function Settings({ session, onSignedOut }: AccessProps) {
           </Dropdown.Root></td>
         </tr>)}</Table>
       </Section>
-      <Section title="Automation tokens" hint="Tokens grant read-only status access and expire after 30 days."
+      <Section title="Automation Tokens" hint="Tokens grant read-only status access and expire after 30 days."
         action={<Button onClick={() => setDialog({ kind: 'token' })}><KeyRound size={15} aria-hidden="true" />New token</Button>}>
         {token && <div className="secret-panel">
-          <div className="flex items-center justify-between"><h3>Copy this token now</h3><Button className="icon-button" aria-label="Dismiss token" onClick={() => setToken('')}><X size={16} /></Button></div>
+          <div className="flex items-center justify-between"><h3>Copy This Token Now</h3><Button className="icon-button" aria-label="Dismiss token" onClick={() => setToken('')}><X size={16} /></Button></div>
           <pre>{token}</pre><p>Send it as a Bearer token to <code>/api/v1/automation/status</code>. It is shown only once.</p>
         </div>}
         {data.Tokens.length ? <Table columns={['Token', 'Label', 'Expires (UTC)', 'Actions']}>{data.Tokens.map(item => <tr key={item.Name}>
@@ -58,7 +58,7 @@ export function Settings({ session, onSignedOut }: AccessProps) {
           <td><Button className="compact" disabled={action.pending} onClick={() => change({ operation: 'token.revoke', id: item.Name })}>Revoke</Button></td>
         </tr>)}</Table> : <Empty>No active tokens.</Empty>}
       </Section>
-      <Section title="Audit history" hint="Recent administrative actions, newest first.">
+      <Section title="Audit History" hint="Recent administrative actions, newest first.">
         {data.Audit.length ? <Table columns={['Actor', 'Action', 'Time (UTC)']}>{data.Audit.map((item, index) => <tr key={index}>
           <td>{item.Name}</td><td>{item.Detail}</td><td className="muted">{item.Date}</td>
         </tr>)}</Table> : <Empty>No audit entries.</Empty>}
@@ -100,15 +100,15 @@ export function Security({ session, onSignedOut }: AccessProps) {
     }, 'Account security updated.');
   }
   return <>
-    <PageHeading title="Account security" hint="Manage authenticator-based two-step sign-in for your account." />
+    <PageHeading title="Account Security" hint="Manage authenticator-based two-step sign-in for your account." />
     {action.feedback && <Feedback {...action.feedback} />}
-    <Data query={query} onRetry={refresh}>{data => <Section title="Two-step sign-in" hint={data.enabled ? 'An authenticator code is required at sign-in.' : 'Protect your account with a time-based authenticator code.'}>
+    <Data query={query} onRetry={refresh}>{data => <Section title="Two-Step Sign-In" hint={data.enabled ? 'An authenticator code is required at sign-in.' : 'Protect your account with a time-based authenticator code.'}>
       {!data.enabled && !seed ? <div className="section-foot"><Button className="primary" disabled={action.pending} onClick={() => change({ operation: 'start' })}>Set up authenticator</Button></div> :
         <form className="form-stack section-foot" onSubmit={event => {
           event.preventDefault();
           change({ ...fields(event), seed, operation: data.enabled ? 'disable' : 'enable' });
         }}>
-          {seed && <div className="secret-panel"><h3>Authenticator setup key</h3><p>Add this key to your authenticator, then enter the current code.</p><pre>{seed}</pre></div>}
+          {seed && <div className="secret-panel"><h3>Authenticator Setup Key</h3><p>Add this key to your authenticator, then enter the current code.</p><pre>{seed}</pre></div>}
           <Field label="Current password" name="password" type="password" autoComplete="current-password" required />
           <Field label="Authenticator code" name="code" inputMode="numeric" autoComplete="one-time-code" maxLength={6} pattern="[0-9]{6}" required />
           <Button className={data.enabled ? 'danger' : 'primary'} disabled={action.pending}>{data.enabled ? 'Disable two-step sign-in' : 'Verify and enable'}</Button>

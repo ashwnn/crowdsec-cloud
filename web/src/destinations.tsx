@@ -27,13 +27,13 @@ export function Destinations({ session }: { session: Session }) {
     }, 'Destination updated.');
   }
   return <>
-    <PageHeading title="Delivery destinations" hint="Give each firewall or integration its own feed subscriptions and download credential."
+    <PageHeading title="Delivery Destinations" hint="Give each firewall or integration its own feed subscriptions and download credential."
       action={<Link className="button" to="/blocklists">Back to blocklists</Link>} />
     {action.feedback && <Feedback {...action.feedback} />}
-    {secret && <div className="secret-panel"><h3>Private download URL</h3>
+    {secret && <div className="secret-panel"><h3>Private Download URL</h3>
       <p>Save this URL now. It is not shown again after you leave this page.</p>
       <pre>{secret}</pre><Button onClick={() => setSecret('')}>Dismiss</Button></div>}
-    <Section title="New destination" hint="Credentials expire after 90 days. Rotate to renew or revoke a leaked URL.">
+    <Section title="New Destination" hint="Credentials expire after 90 days. Rotate to renew or revoke a leaked URL.">
       <form className="tool-row" onSubmit={event => { event.preventDefault(); update({ ...fields(event), operation: 'create' }); }}>
         <Field label="Destination name" name="name" maxLength={100} required />
         <label className="field">Format<select name="format">

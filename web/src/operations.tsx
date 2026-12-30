@@ -15,16 +15,16 @@ export function Fleet({ session }: { session: Session }) {
   const [credentials, setCredentials] = useState('');
   const action = useAction();
   return <>
-    <PageHeading title="Security engines" hint="Provision and monitor the watchers reporting to your private CAPI." />
+    <PageHeading title="Security Engines" hint="Provision and monitor the watchers reporting to your private CAPI." />
     <Data query={query} onRetry={refresh}>{data => <>
-      <Section title="Engine inventory" hint="Health reflects the freshness of reported telemetry.">
+      <Section title="Engine Inventory" hint="Health reflects the freshness of reported telemetry.">
         {data.watchers.length ? <Table columns={['Engine', 'Reporting status', 'Last seen (UTC)', 'Alerts · 24h']}>{data.watchers.map(engine => <tr key={engine.Name}>
           <td className="strong"><Link className="text-link fleet-name" to={'/fleet/' + encodeURIComponent(engine.Name)}><Server size={14} aria-hidden="true" />{engine.DisplayName || engine.Name}</Link></td>
           <td><span className={'pill ' + (engine.State === 'active' ? engine.Age : 'stale')}><span className="status-dot" />{engine.State === 'active' ? engine.Status : engine.State}</span></td>
           <td className="muted">{engine.Reported || '—'}</td><td className="trend-cell tabular-nums"><Spark points={engine.Trend} />{count.format(engine.Alerts)}</td>
         </tr>)}</Table> : <Empty>No engines have been provisioned.</Empty>}
       </Section>
-      {session.role === 'admin' && <Section title="Add an engine" hint="Provision an existing CrowdSec install without hosted enrollment.">
+      {session.role === 'admin' && <Section title="Add an Engine" hint="Provision an existing CrowdSec install without hosted enrollment.">
         {data.agentConfigured ? <form className="tool-row" onSubmit={event => {
           event.preventDefault();
           const values = fields(event);
@@ -39,7 +39,7 @@ export function Fleet({ session }: { session: Session }) {
           <Button className="primary" disabled={action.pending}><Plus size={15} aria-hidden="true" />Add engine</Button>
         </form> : <Empty>Set a public URL before provisioning engines.</Empty>}
         {action.feedback && <div className="section-foot"><Feedback {...action.feedback} /></div>}
-        {credentials && <div className="secret-panel"><div className="flex items-center justify-between gap-3"><h3>Online API credentials</h3>
+        {credentials && <div className="secret-panel"><div className="flex items-center justify-between gap-3"><h3>Online API Credentials</h3>
           <Button className="icon-button" aria-label="Dismiss credentials" onClick={() => setCredentials('')}><X size={16} /></Button></div>
           <p>Save this once as <code>/etc/crowdsec/online_api_credentials.yaml</code> with mode <code>0600</code>, then restart CrowdSec.</p>
           {data.agentLoopback && <p>The advertised URL is loopback. A remote engine cannot reach it; set a reachable HTTPS URL first.</p>}
@@ -62,7 +62,7 @@ export function Policies({ page, session }: { page: 'decisions' | 'allowlists'; 
   return <>
     <PageHeading title={allow ? 'Allowlists' : 'Decisions'} hint={allow ? 'Exempt trusted IP addresses and ranges from private policy.' : 'Review manual and correlated bans delivered through the private stream.'} />
     {action.feedback && <Feedback {...action.feedback} />}
-    <Section title={allow ? 'Trusted addresses' : 'Active bans'}
+    <Section title={allow ? 'Trusted Addresses' : 'Active Bans'}
       hint={allow ? 'Allowlist entries take precedence during private distribution.' : 'Feed entries are counted on Overview but are not listed here.'}
       action={!allow && <Link className="text-link" to={{ pathname: '/blocklists', search: preserveRange(params).toString() }}>View blocklists <ArrowRight size={14} aria-hidden="true" /></Link>}>
       <Data query={query} onRetry={refresh}>{data => data.policies.length ? <Table columns={['Address or range', 'Origin', 'Reason', 'Expires (UTC)', ...(admin ? ['Actions'] : [])]}>
@@ -71,7 +71,7 @@ export function Policies({ page, session }: { page: 'decisions' | 'allowlists'; 
           {admin && <td>{item.Manual && <Button className="compact" disabled={action.pending} onClick={() => change({ operation: 'remove', value: item.Value })}>{allow ? 'Remove' : 'Unban'}</Button>}</td>}
         </tr>)}</Table> : <Empty>{allow ? 'No active allowlist entries.' : 'No active private bans.'}</Empty>}</Data>
     </Section>
-    {admin && <Section title={allow ? 'Add an allowlist entry' : 'Add a manual ban'} hint="Use an explicit expiration and a reason for the audit trail.">
+    {admin && <Section title={allow ? 'Add an Allowlist Entry' : 'Add a Manual Ban'} hint="Use an explicit expiration and a reason for the audit trail.">
       <form className="tool-row" onSubmit={event => { event.preventDefault(); change({ ...fields(event), operation: 'save' }); }}>
         <Field label="IP or CIDR" name="value" required spellCheck={false} placeholder="192.0.2.0/24" />
         <Field label="Duration" name="duration" defaultValue="24h" required spellCheck={false} />
@@ -99,10 +99,10 @@ export function Feeds({ session }: { session: Session }) {
   }
   return <>
     <PageHeading title="Blocklists" hint="Manage independent threat feeds and inspect the entries currently available." />
-    {admin && <Link className="button" to="/blocklists/destinations">Delivery destinations</Link>}
+    {admin && <Link className="button" to="/blocklists/destinations">Delivery Destinations</Link>}
     {action.feedback && <Feedback {...action.feedback} />}
     <Data query={query} onRetry={refresh}>{data => <>
-      <Section title="Feed catalogue" hint="Sources are independently maintained and opt-in.">
+      <Section title="Feed Catalogue" hint="Sources are independently maintained and opt-in.">
         <div className="feed-list">{data.feeds.map(feed => <article key={feed.ID} className="feed-item">
           <div><h3>{feed.Name}</h3><p>{feed.Description}</p>
             {feed.Terms ? <ExternalLink href={feed.Terms}>{feed.Provenance}</ExternalLink> : <span className="muted">{feed.Provenance}</span>}</div>
@@ -126,7 +126,7 @@ export function Feeds({ session }: { session: Session }) {
           <Button className="compact" disabled={!data.entries.Next} onClick={() => select({ page: String(data.entries.Next) })}>Next<ArrowRight size={14} aria-hidden="true" /></Button>
         </div>
       </Section>}
-      {admin && <Section title="Import a custom snapshot" hint="Paste up to 250 IP addresses or CIDRs. Custom snapshots expire after seven days.">
+      {admin && <Section title="Import a Custom Snapshot" hint="Paste up to 250 IP addresses or CIDRs. Custom snapshots expire after seven days.">
         <form className="form-stack section-foot" onSubmit={event => { event.preventDefault(); change({ ...fields(event), operation: 'custom' }); }}>
           <Field label="List name" name="source" required maxLength={32} spellCheck={false} />
           <label className="field">Addresses<textarea name="entries" required rows={4} spellCheck={false} /></label>
