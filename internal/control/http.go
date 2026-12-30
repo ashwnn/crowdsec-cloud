@@ -1,0 +1,107 @@
+package control
+
+import (
+	"compress/gzip"
+	"context"
+	"encoding/json"
+	"errors"
+	"io"
+	"log/slog"
+	"net/http"
+	"net/url"
+
+	"golang.org/x/crypto/bcrypt"
+)
+
+// Config defines the HTTP service's advertised origin and provisioning policy.
+type Config struct {
+	PublicURL         *url.URL
+	RegistrationToken string
+}
+
+type api struct {
+	store     *Store
+	config    Config
+	key       []byte
+	dummyHash []byte
+}
+
+// Handler constructs the compatibility API using the store's persistent signing key.
+func (s *Store) Handler(ctx context.Context, cfg Config) (http.Handler, error) {
+	key, err := s.signingKey(ctx)
+	if err != nil {
+		return nil, err
+	}
+	dummyHash, err := bcrypt.GenerateFromPassword([]byte("unused-dummy-credential"), bcrypt.DefaultCost)
+	if err != nil {
+		return nil, err
+	}
+	a := &api{store: s, config: cfg, key: key, dummyHash: dummyHash}
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /v3/watchers", a.register)
+	mux.HandleFunc("POST /v3/watchers/login", a.login)
+	mux.HandleFunc("GET /healthz", a.health)
+	return mux, nil
+}
+
+func (a *api) health(w http.ResponseWriter, r *http.Request) {
+	if err := a.store.db.PingContext(r.Context()); err != nil {
+		replyError(w, http.StatusServiceUnavailable, "database unavailable")
+		return
+	}
+	reply(w, http.StatusOK, map[string]string{"status": "ok"})
+}
+
+func readJSON(w http.ResponseWriter, r *http.Request, dst any, limit int64) bool {
+	var body io.Reader = http.MaxBytesReader(w, r.Body, limit)
+	switch r.Header.Get("Content-Encoding") {
+	case "", "identity":
+	case "gzip":
+		z, err := gzip.NewReader(body)
+		if err != nil {
+			return badJSON(w, err)
+		}
+		defer z.Close()
+		body = http.MaxBytesReader(w, z, limit)
+	default:
+		replyError(w, http.StatusUnsupportedMediaType, "unsupported Content-Encoding")
+		return false
+	}
+	dec := json.NewDecoder(body)
+	if err := dec.Decode(dst); err != nil {
+		return badJSON(w, err)
+	}
+	var extra json.RawMessage
+	if err := dec.Decode(&extra); err != io.EOF {
+		return badJSON(w, err)
+	}
+	return true
+}
+
+func badJSON(w http.ResponseWriter, err error) bool {
+	var tooLarge *http.MaxBytesError
+	if errors.As(err, &tooLarge) {
+		replyError(w, http.StatusRequestEntityTooLarge, "request too large")
+	} else {
+		replyError(w, http.StatusBadRequest, "invalid JSON")
+	}
+	return false
+}
+
+func reply(w http.ResponseWriter, status int, data any) {
+	w.Header().Set("Content-Type", "application/json")
+	w.Header().Set("Cache-Control", "no-store")
+	w.WriteHeader(status)
+	if err := json.NewEncoder(w).Encode(data); err != nil {
+		slog.Warn("response write failed", "error", err)
+	}
+}
+
+func replyError(w http.ResponseWriter, status int, message string) {
+	reply(w, status, map[string]any{"code": status, "message": message})
+}
+
+func failure(w http.ResponseWriter, err error) {
+	slog.Error("request failed", "error", err)
+	replyError(w, http.StatusInternalServerError, "internal error")
+}

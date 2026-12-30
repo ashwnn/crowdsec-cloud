@@ -1,0 +1,6 @@
+/.env
+/crowdsec-cloud
+/data/
+*.db
+*.db-shm
+*.db-wal

@@ -1,0 +1,112 @@
+package control
+
+import (
+	"context"
+	"crypto/rand"
+	"database/sql"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"path/filepath"
+	"time"
+
+	_ "modernc.org/sqlite"
+)
+
+// Store owns the database. Close it after requests and background jobs stop.
+type Store struct {
+	db *sql.DB
+}
+
+// Open creates or opens a single-node SQLite store and applies its migrations.
+func Open(ctx context.Context, path string) (*Store, error) {
+	absolute, err := filepath.Abs(path)
+	if err != nil {
+		return nil, err
+	}
+	file, err := os.OpenFile(absolute, os.O_CREATE|os.O_RDWR, 0600)
+	if err != nil {
+		return nil, err
+	}
+	if err := file.Close(); err != nil {
+		return nil, err
+	}
+	uri := url.URL{Scheme: "file", Path: absolute, RawQuery: "_pragma=busy_timeout(5000)&_pragma=foreign_keys(ON)"}
+	db, err := sql.Open("sqlite", uri.String())
+	if err != nil {
+		return nil, err
+	}
+	db.SetMaxOpenConns(1)
+	if err := migrate(ctx, db); err != nil {
+		db.Close()
+		return nil, err
+	}
+	return &Store{db: db}, nil
+}
+
+// Close releases the store's database handle.
+func (s *Store) Close() error { return s.db.Close() }
+
+var migrations = []string{`
+CREATE TABLE machines (
+	id TEXT PRIMARY KEY,
+	password_hash BLOB NOT NULL,
+	created_at INTEGER NOT NULL,
+	last_seen INTEGER NOT NULL DEFAULT 0,
+	scenarios TEXT NOT NULL DEFAULT '[]'
+);
+CREATE TABLE signing_keys (
+	id INTEGER PRIMARY KEY CHECK (id = 1),
+	key BLOB NOT NULL CHECK (length(key) = 32)
+);`}
+
+func migrate(ctx context.Context, db *sql.DB) error {
+	tx, err := db.BeginTx(ctx, nil)
+	if err != nil {
+		return err
+	}
+	defer tx.Rollback()
+	var current int
+	if err := tx.QueryRowContext(ctx, "PRAGMA user_version").Scan(&current); err != nil {
+		return err
+	}
+	if current > len(migrations) {
+		return fmt.Errorf("database version %d is newer than this binary", current)
+	}
+	for i := current; i < len(migrations); i++ {
+		if _, err := tx.ExecContext(ctx, migrations[i]); err != nil {
+			return fmt.Errorf("migration %d: %w", i+1, err)
+		}
+		if _, err := tx.ExecContext(ctx, fmt.Sprintf("PRAGMA user_version = %d", i+1)); err != nil {
+			return err
+		}
+	}
+	return tx.Commit()
+}
+
+func (s *Store) signingKey(ctx context.Context) ([]byte, error) {
+	var candidate [32]byte
+	rand.Read(candidate[:])
+	_, err := s.db.ExecContext(ctx, "INSERT INTO signing_keys (id, key) VALUES (1, ?) ON CONFLICT DO NOTHING", candidate[:])
+	if err != nil {
+		return nil, err
+	}
+	var key []byte
+	err = s.db.QueryRowContext(ctx, "SELECT key FROM signing_keys WHERE id = 1").Scan(&key)
+	return key, err
+}
+
+var errMachineExists = errors.New("machine already exists")
+
+func (s *Store) createMachine(ctx context.Context, id string, hash []byte) error {
+	res, err := s.db.ExecContext(ctx, "INSERT INTO machines (id, password_hash, created_at) VALUES (?, ?, ?) ON CONFLICT DO NOTHING", id, hash, time.Now().Unix())
+	if err != nil {
+		return err
+	}
+	n, err := res.RowsAffected()
+	if err == nil && n == 0 {
+		return errMachineExists
+	}
+	return err
+}
