@@ -4,7 +4,7 @@ umask 077
 
 engine_image=crowdsecurity/crowdsec@sha256:37c8e8120838a18e1e27e1cd175764018143121972f3934ae801129fcc3c3c42
 bouncer_release=v0.0.38
-cloud_image=${CLOUD_IMAGE:-crowdsec-cloud-cloud:latest}
+cloud_image=${CLOUD_IMAGE:-crowdsec-cloud:dev}
 bouncer_image="${cloud_image%:*}-interop-iptables:local"
 work=$(mktemp -d "${TMPDIR:-/tmp}/crowdsec-interop.XXXXXXXX")
 prefix="cc-interop-${work##*.}"

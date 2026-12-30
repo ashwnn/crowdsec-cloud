@@ -42,13 +42,26 @@ If you're deploying for a business, please purchase
 
 ## Homelab quickstart
 
-Install Git and Docker with Compose v2 or newer. The first build downloads
-dependencies; no hosted CrowdSec account or separate database is required.
+Install Docker with Compose v2 or newer. The [prebuilt image](https://github.com/ashwnn/crowdsec-cloud/pkgs/container/crowdsec-cloud)
+runs on Linux amd64 and arm64. No Git checkout, build toolchain, hosted
+CrowdSec account or separate database is required.
+
+To pull just the image:
 
 ```sh
-git clone https://github.com/ashwnn/crowdsec-cloud.git
+docker pull ghcr.io/ashwnn/crowdsec-cloud:latest
+```
+
+For a new deployment, download the Compose file and settings template.
+Compose pulls the image automatically, so you can skip the command above.
+
+```sh
+mkdir crowdsec-cloud
 cd crowdsec-cloud
 umask 077
+base=https://raw.githubusercontent.com/ashwnn/crowdsec-cloud/main
+curl -fsSLO "$base/docker-compose.yaml"
+curl -fsSLO "$base/.env.example"
 cp -n .env.example .env
 ```
 
@@ -57,7 +70,7 @@ of 16–72 bytes between the single quotes. If you change the loopback port,
 update both `CROWDSEC_CLOUD_PORT` and `CROWDSEC_CLOUD_PUBLIC_URL`.
 
 ```sh
-docker compose up -d --build --wait
+docker compose up -d --wait
 docker compose ps
 ```
 
@@ -66,6 +79,8 @@ password is only read to create the first administrator. After verifying sign-in
 remove it from `.env` and recreate the container with `docker compose up -d`.
 Changing the environment does not reset the account. Back up the `state` volume;
 `docker compose down -v` deletes it.
+
+Prefer a local build? Follow the [source build instructions](CONTRIBUTING.md#run-a-development-build).
 
 ### Public HTTPS
 
@@ -122,7 +137,7 @@ The SQLite file contains sensitive state and must be backed up and protected.
 ### Back up and upgrade
 
 Back up the whole `state` volume while the service is stopped; this preserves
-SQLite data, signing keys, users, and watcher registrations. From the checkout,
+SQLite data, signing keys, users, and watcher registrations. From the Compose directory,
 save a private copy of `.env` and the reverse proxy configuration separately.
 For a consistent volume backup:
 
@@ -137,13 +152,20 @@ docker compose start cloud
 Store the archive privately. To restore, stop the service and extract the
 archive into a fresh `state` volume as the service user, before starting the
 service. Never run `docker compose down -v` on the live installation.
-To upgrade, take a backup, update the checkout to the desired revision, and
-run:
+
+`latest` follows successful builds of `main`. To pin a build, set
+`CROWDSEC_CLOUD_IMAGE=ghcr.io/ashwnn/crowdsec-cloud:sha-<full-commit>` in `.env`,
+using a published tag. To upgrade, back up first, update the pin if set, then run:
 
 ```sh
-docker compose up -d --build --wait
+docker compose pull
+docker compose up -d --wait
 docker compose ps
 ```
+
+Switching from a source build? Replace `docker-compose.yaml` in the same
+directory, preserving your `.env`, local customizations and Compose project
+name so the `state` volume is reused.
 
 Migrations run on startup. If an older binary cannot read an upgraded
 database, restore the pre-upgrade backup rather than starting it against
@@ -298,7 +320,7 @@ Cloudflare emits the JSON items used by the Lists API; it does not upload
 them for you. Disabled and expired entries, Tor labels, and entries overlapping
 the private allowlist are omitted.
 
-Docker Compose builds and embeds the console automatically. For a native
+The published image includes the embedded console. For a native
 build, use Node 24 and build the frontend before compiling Go:
 
 ```sh
@@ -370,7 +392,7 @@ With Compose, pass only the enabled settings into the cloud service via
 ## Stock CrowdSec interoperability test
 
 On an amd64 Linux Docker host with iptables and ipset support, run
-`docker compose build && bash test-interop.sh`. The test needs OpenSSL,
+`docker build -t crowdsec-cloud:dev . && bash test-interop.sh`. The test needs OpenSSL,
 Python 3, and access to Docker Hub and GitHub release downloads. It runs a
 pinned stock Security Engine and firewall bouncer on an isolated network,
 asserts that the engine pulls both a CAPI decision and a linked blocklist over

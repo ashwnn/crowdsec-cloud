@@ -7,9 +7,22 @@ security issue, use the [private reporting instructions](SECURITY.md).
 
 ## Run a development build
 
-Use a disposable local installation, not your live fleet. The [Compose
-quickstart](README.md#homelab-quickstart) builds the entire app. For a native
-build, install the Go version in `go.mod` and Node.js 24 with Corepack. Use
+Use a disposable local installation, not your live fleet. Compose pulls the
+published image by default. To test your checkout instead, run these commands
+from a fresh clone:
+
+```sh
+umask 077
+cp -n .env.example .env
+echo 'CROWDSEC_CLOUD_IMAGE=crowdsec-cloud:dev' >> .env
+docker build -t crowdsec-cloud:dev .
+```
+
+Set the bootstrap password in `.env` as in the [quickstart](README.md#homelab-quickstart),
+then run `docker compose up -d --wait --pull never`. Repeat the build and
+`up` commands after source changes.
+
+For a native build, install the Go version in `go.mod` and Node.js 24 with Corepack. Use
 the pinned pnpm version from `web/package.json`. Run from the repository root:
 
 ```sh

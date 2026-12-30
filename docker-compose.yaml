@@ -1,7 +1,6 @@
 services:
   cloud:
-    build: .
-    image: crowdsec-cloud-cloud:latest
+    image: "${CROWDSEC_CLOUD_IMAGE:-ghcr.io/ashwnn/crowdsec-cloud:latest}"
     command: ["serve", "--listen", ":8080", "--public-url", "${CROWDSEC_CLOUD_PUBLIC_URL:-http://127.0.0.1:8080/}", "--allow-plain-http", "--console"]
     ports:
       - "127.0.0.1:${CROWDSEC_CLOUD_PORT:-8080}:8080"
